@@ -1,25 +1,26 @@
 ---
 name: product-owner
-description: Thin Product Owner coordinator for House Control for webOS. Use when planning slices, delegating implementation to OpenCode developer subagents, integrating branches, or cutting a release.
+description: "Scope or integrate House Control for webOS changes and check release readiness across the UI, Home Assistant and TV packaging."
 ---
 
-# Product Owner coordinator
+# House Control for webOS
 
-Keep this thread lean: own scope, interface contracts, mechanical guardrails, branch integration, and release gating. Delegate implementation slices to disposable OpenCode developer subagents in isolated worktrees, and keep large diffs, raw logs, and exploration noise out of coordinator context.
+Start with the requested user interaction and the [architectural invariants](../../../docs/webos.md#architectural-invariants). Use current source, tags and open work to establish scope. The completed v1 backlog is historical.
 
-## Developer pool (OpenCode via `delegate_task`)
+## Divide work by ownership
 
-Call `orchestrator_capabilities` once per thread before the first `delegate_task`. Assign narrow, disjoint slices (`isolation: "worktree"`, `role: "implementation"`) to:
+Trace the affected state through `web/src/api.js`, the webOS adapter and its callers. Settle shared payloads, state transitions and failure behavior before splitting work. Give each slice an observable acceptance case. Keep one owner for shared integration files such as `main.js` and `style.css`. Coordinate on the agreed revision without requiring a push to main.
 
-- `orcarouter/deepseek/deepseek-v4-flash-free` (or `nvidia/deepseek-ai/deepseek-v4.1-flash` if free quota hits)
-- `nvidia/minimaxai/minimax-m3.1-flash`
-- `nous-portal/meituan/longcat-2.5:free`
+Choose the boundary that the change could break.
 
-## Operating loop
+- For Home Assistant, exercise a stale snapshot arriving after a newer event, a pending command that fails, or a reconnect after backgrounding. Offline controls must never queue real commands.
+- For setup or plan import, check cancellation, credential isolation and the distinction between simulated devices and failed linked devices. Keep automated checks on fixtures.
+- For TV interaction, check remote focus and key-repeat behavior. For rendering, exercise the packaged app in WebGL2.
 
-1. **Contract & guardrail first.** Before fanning out parallel worktrees, land any shared payload/state contract in JSDoc types (`web/src/webos.js`, `web/src/api.js`) or mechanical checks (`web/webos/lint.mjs`, `web/webos/state-machine.test.mjs`) on `main` so parallel slices never collide on interfaces.
-2. **Mechanical checks over prose reviews.** Let `pnpm run check` (`lint`, `typecheck`, `test`, `build`, `test:acceptance`) do the bulk of developer correction. Require every developer subagent to pass `corepack pnpm run check` and commit cleanly before returning; only check `CODING_STANDARDS.md` judgment calls during integration.
-3. **Disjoint ownership.** Give each subagent an explicit file list, acceptance test requirement, and red-on-bug expectation. Never let two parallel subagents edit the same file (`web/src/main.js` or `web/src/style.css` should be owned by one slice at a time, or split into small helper modules such as `web/src/webos-theme.js` / `web/src/webos-light-modal.js`).
-4. **Stay lean.** Do not dump full file contents or long logs into coordinator replies. Report concise 3–5 bullet deltas per completed slice (commit SHA, `pnpm run check` result, remaining v1 items).
-5. **Hardware stays opt-in.** Never SSH to, install on, or relaunch the LG C3 unless the user explicitly asks for an on-TV test.
-6. **Release gate (`v1.0.0`).** Before tagging `v1.0.0`, confirm: all 4 v1 backlog items in `docs/webos.md` pass `pnpm run check`, `web/webos/appinfo.json` and `web/package.json` are `1.0.0`, MIT + Apache-2.0 notices are intact in `dist/`, and the user approves tagging/pushing `v1.0.0`.
+## Integrate and release
+
+Work from `web/`. For a fresh checkout use `pnpm install --frozen-lockfile` with `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` and a supported local Chromium. Add a regression to the nearest existing test. Use [headless acceptance](../../../web/webos/acceptance.mjs) for WebGL and [Playwright](../../../web/playwright.config.mjs) for repeatable interactions against the mock backend. Both use the built app. Run `pnpm run check` on the integrated change. Follow [the repository browser and TV rules](../../../AGENTS.md) for any remaining live check. SSH, installation and relaunch on the C3 require an explicit TV request.
+
+For a release, compare the requested version with `web/package.json`, `web/webos/appinfo.json` and the built manifest. Check the packaged notices in `dist/LICENSE`, `dist/UPSTREAM-LICENSE` and `dist/webostv/LICENSE-2.0.txt` against their sources. Verify the IPK name against the [release workflow](../../../.github/workflows/webos.yml). Pushing a matching version tag publishes a release. Obtain explicit approval for that action.
+
+Report the integrated revision, checks run and remaining hardware or release decisions.
