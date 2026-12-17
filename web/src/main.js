@@ -1,6 +1,6 @@
 import './style.css';
 import { createHACredentialStore } from './webos-credentials.js';
-import { createHASetupForm } from './webos-setup.js';
+import { createHASetupForm, shouldYieldArrowKey } from './webos-setup.js';
 import { createElement, House, Settings2, ChevronLeft, ChevronRight, Lightbulb, Power, Minus, Plus, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Info, HandHeart } from 'lucide';
 import QRCode from 'qrcode';
 import { normalize } from '@house-control/visuals';
@@ -470,7 +470,11 @@ document.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); back(); }
     return;
   }
-  if (e.key.startsWith('Arrow')) { e.preventDefault(); navigate(e.key); }
+  if (e.key.startsWith('Arrow')) {
+    if (shouldYieldArrowKey(e, document.activeElement)) return;
+    e.preventDefault();
+    navigate(e.key);
+  }
 });
 document.addEventListener('visibilitychange', () => world?.setRunning(!document.hidden));
 function showSetup(error) {
