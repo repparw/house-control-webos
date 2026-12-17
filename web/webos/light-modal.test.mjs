@@ -556,7 +556,7 @@ test('power, brightness, temperature and color controls emit exact action payloa
   };
   const ui = buildPanel(state);
 
-  ui.panel.querySelector('[aria-label="Toggle power"]').dispatchEvent({ type: 'click' });
+  ui.panel.querySelector('.light-power').dispatchEvent({ type: 'click' });
   assert.deepEqual(ui.actions.at(-1), { kind: 'light', id: 'light.demo', on: false });
 
   const brightnessSteps = ui.panel.querySelectorAll('.light-brightness .step');
@@ -623,8 +623,10 @@ test('sync refreshes identity, readouts, active presets and disabled controls', 
 
   assert.equal(ui.panel.querySelector('h2').textContent, 'Pieza');
   assert.match(ui.panel.querySelector('.light-modal-subtitle').textContent, /Studio · On/);
-  assert.equal(ui.panel.querySelector('[aria-label="Toggle power"]').getAttribute('aria-pressed'), 'true');
-  assert.equal(ui.panel.querySelector('[aria-label="Toggle power"]').textContent, 'On');
+  const power = ui.panel.querySelector('.light-power');
+  assert.equal(power.getAttribute('aria-pressed'), 'true');
+  assert.equal(power.getAttribute('aria-label'), 'On, toggle power');
+  assert.equal(power.textContent, 'On');
   assert.equal(ui.panel.querySelector('.light-brightness .light-readout').textContent, '50%');
   assert.equal(ui.panel.querySelector('.light-temp .light-readout').textContent, '4000K');
 
@@ -640,8 +642,9 @@ test('sync refreshes identity, readouts, active presets and disabled controls', 
 
   assert.equal(ui.panel.querySelector('h2').textContent, 'Bed lamp');
   assert.match(ui.panel.querySelector('.light-modal-subtitle').textContent, /Studio · Off · Unavailable/);
-  assert.equal(ui.panel.querySelector('[aria-label="Toggle power"]').getAttribute('aria-pressed'), 'false');
-  assert.equal(ui.panel.querySelector('[aria-label="Toggle power"]').textContent, 'Off');
+  assert.equal(power.getAttribute('aria-pressed'), 'false');
+  assert.equal(power.getAttribute('aria-label'), 'Off, toggle power');
+  assert.equal(power.textContent, 'Off');
   assert.equal(ui.panel.querySelector('.light-brightness .light-readout').textContent, '25%');
   assert.equal(ui.panel.querySelector('.light-temp .light-readout').textContent, '2700K');
 
@@ -669,9 +672,12 @@ test('sync accepts an explicit state and the Back button closes the modal', () =
   const state = { on: false, controlEnabled: true, capabilities: { brightness: false, temp: false, color: false } };
   const ui = buildPanel(state);
 
+  const power = ui.panel.querySelector('.light-power');
+  assert.equal(power.getAttribute('aria-label'), 'Off, toggle power');
   ui.sync({ displayName: 'Lamp', on: true, controlEnabled: true });
   assert.equal(ui.panel.querySelector('h2').textContent, 'Lamp');
-  assert.equal(ui.panel.querySelector('[aria-label="Toggle power"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(power.getAttribute('aria-pressed'), 'true');
+  assert.equal(power.getAttribute('aria-label'), 'On, toggle power');
 
   ui.panel.querySelector('[aria-label="Back"]').dispatchEvent({ type: 'click' });
   assert.equal(ui.closed, 1);

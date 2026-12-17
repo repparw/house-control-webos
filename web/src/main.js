@@ -73,15 +73,16 @@ function renderDevices() {
   $('#all-off').hidden = deviceKind !== 'lights';
   if (!lights.length && !acs.length) list.append(el('p', 'empty', 'No devices in this category. Try another room or import an updated floor plan.'));
   for (const d of acs) {
+    const unitName = store.state.acs[d.id]?.displayName || d.name;
     const card = el('section', 'climate-card');
     const top = el('div', 'climate-top');
-    const title = el('div', 'device-title'); const name = el('h3', '', d.name); title.append(el('span', 'device-room', roomName(d.room)), name);
-    const power = button('Air conditioner power', 'Power', () => command({ kind: 'acPower', id: d.id, on: !store.state.acs[d.id].on }), 'power icon-button');
+    const title = el('div', 'device-title'); const name = el('h3', '', unitName); title.append(el('span', 'device-room', roomName(d.room)), name);
+    const power = button(`${unitName} power`, 'Power', () => command({ kind: 'acPower', id: d.id, on: !store.state.acs[d.id].on }), 'power icon-button');
     top.append(title, power);
     const dial = el('div', 'climate-dial');
-    const minus = button('Lower temperature', 'Minus', () => { const n = store.state.acs[d.id].target; if (n > d.min) command({ kind: 'acTarget', id: d.id, target: n - 1 }); }, 'step icon-button');
+    const minus = button(`Lower ${unitName} temperature`, 'Minus', () => { const n = store.state.acs[d.id].target; if (n > d.min) command({ kind: 'acTarget', id: d.id, target: n - 1 }); }, 'step icon-button');
     const target = el('div', 'temperature');
-    const plus = button('Raise temperature', 'Plus', () => { const n = store.state.acs[d.id].target; if (n < d.max) command({ kind: 'acTarget', id: d.id, target: n + 1 }); }, 'step icon-button');
+    const plus = button(`Raise ${unitName} temperature`, 'Plus', () => { const n = store.state.acs[d.id].target; if (n < d.max) command({ kind: 'acTarget', id: d.id, target: n + 1 }); }, 'step icon-button');
     dial.append(minus, target, plus);
     const info = el('div', 'climate-info'); const mode = el('span'); const current = el('span'); info.append(mode, current);
     card.append(top, dial, info); list.append(card); acNodes.set(d.id, { card, power, name, target, mode, current, minus, plus });
@@ -130,7 +131,6 @@ function update() {
     const device = config.lights.find(d => d.id === id);
     const name = s.displayName || device.name;
     n.name.textContent = name;
-    n.b.setAttribute('aria-label', `${name}, ${s.on ? 'on' : 'off'}`);
     n.detail.textContent = (room === 'all' ? roomName(device.room) + ' · ' : '') + (s.on ? 'On' : 'Off');
     const status = deviceStatus(s);
     if (status) n.detail.textContent += ' · ' + status;
@@ -139,7 +139,11 @@ function update() {
   for (const [id, n] of acNodes) {
     const s = store.state.acs[id]; if (!s) continue;
     const d = config.acs.find(d => d.id === id);
-    n.name.textContent = s.displayName || d.name;
+    const unitName = s.displayName || d.name;
+    n.name.textContent = unitName;
+    n.power.setAttribute('aria-label', `${unitName} power`);
+    n.minus.setAttribute('aria-label', `Lower ${unitName} temperature`);
+    n.plus.setAttribute('aria-label', `Raise ${unitName} temperature`);
     n.card.classList.toggle('on', s.on); n.power.setAttribute('aria-pressed', String(s.on));
     n.target.replaceChildren(document.createTextNode(s.target), el('span', '', '°'));
     n.mode.textContent = s.on ? modes[s.mode] || s.mode : 'Off';
