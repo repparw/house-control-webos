@@ -1,5 +1,6 @@
 import './style.css';
 import { createHACredentialStore } from './webos-credentials.js';
+import { restoreSavedConnection } from './webos-startup.js';
 import { createHASetupForm } from './webos-setup.js';
 import { createElement, House, Settings2, ChevronLeft, ChevronRight, Lightbulb, Power, Minus, Plus, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Info, HandHeart } from 'lucide';
 import QRCode from 'qrcode';
@@ -495,14 +496,10 @@ window.addEventListener('weboshomechange', async () => {
   const next = await api('/api/home');
   if (config && next.revision === bundle?.revision) apply(next);
 });
-boot().then(async () => {
-  try {
-    const saved = await credentials.load();
-    if (saved) {
-      await api('/api/webos/ha/connect', saved);
-      apply(await api('/api/home'));
-    }
-  } catch {
-    toast('Could not restore the Home Assistant connection. Open Settings.');
-  }
+restoreSavedConnection({
+  boot,
+  loadCredentials: () => credentials.load(),
+  hasConfig: () => Boolean(config),
+  connect: saved => api('/api/webos/ha/connect', saved),
+  onError: () => toast('Could not restore the Home Assistant connection. Open Settings.'),
 });

@@ -193,3 +193,50 @@ test('the fake Keymanager3 rejects parameters LG does not accept', () => {
     assert.rejects(platform.request('update', { handle: '1' }), /not used by the credential store/),
   ]);
 });
+
+test('load resolves after finish while abort is pending, but awaits abort on finish failure', async () => {
+  const platform = fakePlatform();
+  await createHACredentialStore(platform).save(credentials);
+
+  let releaseAbort;
+  let abortSettled = false;
+  let abortCalls = 0;
+  const pendingAbortRequest = (method, parameters) => {
+    if (method === 'abort') {
+      abortCalls += 1;
+      return new Promise(resolve => {
+        releaseAbort = () => {
+          abortSettled = true;
+          resolve(platform.request(method, parameters));
+        };
+      });
+    }
+    return platform.request(method, parameters);
+  };
+
+  const store = createHACredentialStore({ request: pendingAbortRequest, storage: platform.storage });
+  const loaded = await store.load();
+  assert.deepEqual(loaded, normalized);
+  assert.equal(abortCalls, 1, 'abort should be invoked after successful finish');
+  assert.equal(abortSettled, false, 'load() should resolve before abort finishes');
+  releaseAbort();
+  await Promise.resolve();
+  assert.equal(abortSettled, true);
+
+  // On finish failure, load() must wait for abort to settle before rejecting.
+  abortSettled = false;
+  let settledBeforeAbort = false;
+  platform.fail('finish');
+  const failing = store.load().then(
+    () => { settledBeforeAbort = !abortSettled; },
+    error => { settledBeforeAbort = !abortSettled; return error; },
+  );
+  // Let begin -> finish(fail) -> abort start.
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(abortCalls, 2, 'abort should be invoked when finish fails');
+  assert.equal(abortSettled, false);
+  releaseAbort();
+  const error = await failing;
+  assert.match(error.message, /Protected Home Assistant storage is unavailable/);
+  assert.equal(settledBeforeAbort, false, 'load() must await abort on finish failure');
+});
