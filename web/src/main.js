@@ -9,9 +9,11 @@ import { api } from './api.js';
 import { ABOUT, SUPPORT_INTRO, SUPPORT_LINKS } from './support.js';
 import { applyAppearance, createAppearanceSelector, getAppearanceMode, setAppearanceMode } from './webos-theme.js';
 import { attachLightRowInput, createLightControlsPanel, shouldIgnoreDeviceRepeat } from './webos-light-modal.js';
+import { createModalController, getFocusableElements } from './webos-modal.js';
 
 const credentials = createHACredentialStore();
 const app = document.querySelector('#app');
+const modals = createModalController({ app: /** @type {HTMLElement | null} */ (app), document });
 const $ = (s) => document.querySelector(s);
 function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
 const icons = { House, Settings2, Lightbulb, Power, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Minus, Plus, ChevronLeft, ChevronRight, Info, HandHeart };
@@ -21,7 +23,7 @@ function button(label, name, action, cls = '') {
   if (name) b.append(icon(name)); if (label) b.append(el('span', '', label)); b.onclick = action; return b;
 }
 const modes = { cool: 'Cooling', heat: 'Heating', auto: 'Auto', dry: 'Dry', fan: 'Fan' };
-let config, bundle, world, resizeObserver, deviceKind = 'lights', room = 'all', online = false, busy = false, orbiting = false, modal = null, lastFocus = null;
+let config, bundle, world, resizeObserver, deviceKind = 'lights', room = 'all', online = false, busy = false, orbiting = false, settingsRequest = 0;
 let store = { state: { lights: {}, acs: {}, scene: null }, listeners: new Set(), on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); } };
 let lightNodes = new Map(), acNodes = new Map(), sceneNodes = new Map();
 let activeLightModal = null, lightRowDetach = [];
@@ -216,14 +218,9 @@ matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => s
 document.addEventListener('visibilitychange', () => { if (!document.hidden) syncAppearance(); });
 function tickClock() { if ($('#clock')) $('#clock').textContent = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); }
 setInterval(tickClock, 15000);
-function closeModal() { activeLightModal = null; modal?.remove(); modal = null; /** @type {HTMLElement | null} */ (lastFocus)?.focus(); }
+function closeModal() { modals.close(); }
 function openLightModal(device) {
-  if (modal) return;
-  lastFocus = document.activeElement;
-  modal = el('div', 'modal-backdrop light-modal-backdrop');
-  modal.setAttribute('role', 'dialog');
-  modal.setAttribute('aria-modal', 'true');
-  modal.setAttribute('aria-label', `${store.state.lights[device.id]?.displayName || device.name} controls`);
+  if (modals.isOpen()) return;
   const { panel, sync } = createLightControlsPanel({
     device,
     getState: () => store.state.lights[device.id],
@@ -233,18 +230,20 @@ function openLightModal(device) {
     createIcon: name => icon(name),
   });
   activeLightModal = { id: device.id, sync };
-  modal.append(panel);
-  document.body.append(modal);
-  const target = panel.querySelector('.light-power:not(:disabled), .light-step:not(:disabled), .light-preset:not(:disabled), .color-swatch:not(:disabled)')
-    || panel.querySelector('button:not(:disabled)');
-  /** @type {HTMLElement | null} */ (target)?.focus();
+  modals.open({
+    panel,
+    backdropClass: 'light-modal-backdrop',
+    initialFocus: () => /** @type {HTMLElement | null} */ (
+      panel.querySelector('.light-power:not(:disabled), .light-step:not(:disabled), .light-preset:not(:disabled), .color-swatch:not(:disabled)')
+      || panel.querySelector('button:not(:disabled)')
+    ),
+    onClose: () => { activeLightModal = null; },
+  });
 }
 function qr(value, size) { const c = el('canvas', 'info-qr'); c.setAttribute('aria-hidden', 'true'); QRCode.toCanvas(c, value, { width: size, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#0a0e1a', light: '#ffffff' } }).catch(() => c.remove()); return c; }
 function openInfo(kind) {
-  const from = lastFocus; if (modal) closeModal(); lastFocus = from;
-  modal = el('div', 'modal-backdrop'); modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.setAttribute('aria-label', kind === 'about' ? 'About' : 'Support');
   const panel = el('section', 'sync-panel info-panel' + (kind === 'support' ? ' wide' : ''));
-  const backButton = button('Back', 'ArrowLeft', () => { closeModal(); openSettings(); }, 'back-button'); panel.append(backButton);
+  const backButton = button('Back', 'ArrowLeft', () => { openSettings(); }, 'back-button'); panel.append(backButton);
   if (kind === 'about') {
     const version = appVersion();
     panel.append(el('h2', '', ABOUT.app), el('p', 'sync-description', (version ? 'Version ' + version + ' · ' : '') + ABOUT.author + ' · ' + ABOUT.upstream));
@@ -262,14 +261,15 @@ function openInfo(kind) {
     }
     panel.append(grid);
   }
-  modal.append(panel); document.body.append(modal); backButton.focus();
+  modals.swap({ panel, initialFocus: backButton });
 }
 async function openSettings() {
-  lastFocus = document.activeElement; modal = el('div', 'modal-backdrop');
-  modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.setAttribute('aria-label', 'House Control settings');
+  const requestId = ++settingsRequest;
+  const trigger = modals.isOpen() ? undefined : document.activeElement;
   const panel = el('section', 'sync-panel');
   const message = el('p', 'sync-note'); message.setAttribute('role', 'status');
   const haStatus = await api('/api/webos/ha/status');
+  if (requestId !== settingsRequest) return;
   panel.append(el('h2', '', 'House Control for webOS'),
     el('p', 'sync-description', 'Import your floor plan and connect directly to Home Assistant on your local network.'));
   const version = appVersion();
@@ -303,7 +303,8 @@ async function openSettings() {
       },
     }));
   }
-  const connections = modal;
+  /** @type {HTMLElement | null} */
+  let connections = null;
   const file = el('input'); file.type = 'file'; file.accept = '.json,application/json'; file.setAttribute('aria-label', 'Import floor plan JSON');
   file.onchange = async () => {
     const selected = file.files?.[0];
@@ -316,12 +317,12 @@ async function openSettings() {
       const payload = JSON.parse(await selected.text());
       const plan = payload?.plan ?? payload;
       const preview = await api('/api/webos/plan/preview', { plan });
-      if (modal === connections) confirmImport(plan, preview.plan.name);
+      if (modals.container === connections) confirmImport(plan, preview.plan.name);
     } catch (error) {
       message.textContent = error.message;
     } finally {
       file.disabled = false;
-      if (modal === connections && panel.isConnected) file.focus();
+      if (modals.container === connections && panel.isConnected) file.focus();
     }
   };
   /**
@@ -340,57 +341,55 @@ async function openSettings() {
     let submitting = false;
 
     function returnToConnections() {
-      connections.replaceChildren(panel);
-      connections.setAttribute('aria-label', 'House Control settings');
-      connections.removeAttribute('aria-describedby');
-      file.focus();
+      if (modals.container !== connections) return;
+      modals.swap({ panel, initialFocus: file });
     }
 
     const cancel = button('Cancel', 'ArrowLeft', returnToConnections, 'secondary');
     const replace = button('Replace floor plan', 'Check', async () => {
-      if (submitting || modal !== connections || !confirmation.isConnected) return;
+      if (submitting || modals.container !== connections || !confirmation.isConnected) return;
       submitting = true;
       cancel.disabled = replace.disabled = true;
       confirmation.focus();
       try {
         await api('/api/import', { plan: payload, confirm: true });
       } catch (error) {
+        submitting = false;
+        cancel.disabled = replace.disabled = false;
         message.textContent = error.message;
-        if (modal === connections) returnToConnections();
+        if (modals.container === connections) returnToConnections();
         return;
       }
-      if (modal === connections) closeModal();
+      if (modals.container === connections) closeModal();
       world?.dispose();
       config = null;
       room = 'all';
       await boot();
     }, 'primary');
 
-    confirmation.onkeydown = event => {
-      const isBack = event.key === 'Escape' || event.key === 'BrowserBack' || event.keyCode === 461;
-      if (!isBack && event.key !== 'Tab') return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (submitting) return;
-      if (isBack) returnToConnections();
-      else (document.activeElement === cancel ? replace : cancel).focus();
-    };
     actions.append(cancel, replace);
     confirmation.append(el('h2', '', 'Replace floor plan'), description, actions);
-    connections.setAttribute('aria-label', 'Replace floor plan');
-    connections.setAttribute('aria-describedby', description.id);
-    connections.replaceChildren(confirmation);
-    cancel.focus();
+    modals.swap({
+      panel: confirmation,
+      describedBy: description,
+      initialFocus: cancel,
+      canDismiss: () => !submitting,
+      onBack: returnToConnections,
+    });
   }
   panel.append(el('p', 'sync-note', 'Import floor plan JSON'), file, message,
     button('Back to home', 'ArrowLeft', closeModal, 'secondary'),
     button('Reset bundled demo', 'RefreshCw', () => switchDemo(true).catch(error => { message.textContent = error.message; }), 'secondary'),
     button('About', 'Info', () => openInfo('about'), 'secondary'),
     button('Support', 'HandHeart', () => openInfo('support'), 'secondary'));
-  modal.append(panel); document.body.append(modal); /** @type {HTMLElement | null} */ (panel.querySelector('button'))?.focus();
+  connections = modals.open({
+    panel,
+    trigger,
+    initialFocus: () => /** @type {HTMLElement | null} */ (panel.querySelector('button')),
+  });
 }
 async function switchDemo(enabled) { await credentials.clear(); await api('/api/demo', { enabled }); closeModal(); world?.dispose(); config = null; await boot(); }
-function focusables() { return [...(modal || app).querySelectorAll('button:not(:disabled),input,[tabindex="0"]')].filter(e => e.getBoundingClientRect().width && e.getBoundingClientRect().height); }
+function focusables() { return getFocusableElements(modals.container || app, document); }
 function navigate(key) {
   const all = focusables(), current = document.activeElement;
   const focus = (n) => { if (n) { n.focus({ preventScroll: true }); n.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }); } return true; };
@@ -398,48 +397,50 @@ function navigate(key) {
   const deviceFilter = () => document.querySelector('[data-kind="' + deviceKind + '"]');
   const firstDevice = () => $('#device-list')?.querySelector('button:not(:disabled)');
   const scene = () => [...sceneNodes.values()].find(b => b.classList.contains('active')) || [...sceneNodes.values()][0];
-  if (!modal && current?.matches('[data-room]')) {
-    const tabs = [...document.querySelectorAll('[data-room]')], i = tabs.indexOf(current);
-    if (key === 'ArrowDown') return focus(deviceFilter());
-    if (key === 'ArrowUp') return true;
-    if (key === 'ArrowLeft') return focus(tabs[Math.max(0, i - 1)]);
-    if (key === 'ArrowRight') return focus(tabs[i + 1] || $('.sync-button'));
+  if (!modals.isOpen()) {
+    if (current?.matches('[data-room]')) {
+      const tabs = [...document.querySelectorAll('[data-room]')], i = tabs.indexOf(current);
+      if (key === 'ArrowDown') return focus(deviceFilter());
+      if (key === 'ArrowUp') return true;
+      if (key === 'ArrowLeft') return focus(tabs[Math.max(0, i - 1)]);
+      if (key === 'ArrowRight') return focus(tabs[i + 1] || $('.sync-button'));
+    }
+    if (current?.matches('.sync-button')) {
+      if (key === 'ArrowDown') return focus(deviceFilter());
+      if (key === 'ArrowLeft') return focus([...document.querySelectorAll('[data-room]')].pop());
+      return true;
+    }
+    if (current?.matches('[data-kind]')) {
+      if (key === 'ArrowUp') return focus(selectedRoom());
+      if (key === 'ArrowDown') return focus(deviceKind === 'lights' ? $('#all-off') : firstDevice() || scene());
+      const filters = [...document.querySelectorAll('[data-kind]')], i = filters.indexOf(current);
+      if (key === 'ArrowLeft') return focus(filters[i - 1] || $('#orbit'));
+      if (key === 'ArrowRight') return focus(filters[i + 1] || current);
+    }
+    if (current?.matches('#all-off')) {
+      if (key === 'ArrowUp') return focus(deviceFilter());
+      if (key === 'ArrowDown') return focus(firstDevice() || scene());
+      if (key === 'ArrowLeft') return focus($('#orbit'));
+    }
+    if (current?.matches('.light-row')) {
+      const rows = [...$('#device-list').querySelectorAll('button:not(:disabled)')], i = rows.indexOf(current);
+      if (key === 'ArrowDown') return focus(rows[i + 1] || scene());
+      if (key === 'ArrowUp') return focus(rows[i - 1] || $('#all-off'));
+      if (key === 'ArrowLeft') return focus($('#orbit'));
+    }
+    if (current?.matches('.scene-button')) {
+      const scenes = [...sceneNodes.values()].filter(b => !b.disabled), i = scenes.indexOf(current);
+      if (key === 'ArrowUp') return focus($('#orbit'));
+      if (key === 'ArrowLeft') return focus(scenes[Math.max(0, i - 1)]);
+      if (key === 'ArrowRight') return focus(scenes[Math.min(scenes.length - 1, i + 1)]);
+    }
+    if (current?.matches('#orbit')) {
+      if (key === 'ArrowUp') return focus(selectedRoom());
+      if (key === 'ArrowDown') return focus(scene());
+      if (key === 'ArrowRight') return focus(firstDevice() || deviceFilter());
+    }
   }
-  if (!modal && current?.matches('.sync-button')) {
-    if (key === 'ArrowDown') return focus(deviceFilter());
-    if (key === 'ArrowLeft') return focus([...document.querySelectorAll('[data-room]')].pop());
-    return true;
-  }
-  if (current?.matches('[data-kind]')) {
-    if (key === 'ArrowUp') return focus(selectedRoom());
-    if (key === 'ArrowDown') return focus(deviceKind === 'lights' ? $('#all-off') : firstDevice() || scene());
-    const filters = [...document.querySelectorAll('[data-kind]')], i = filters.indexOf(current);
-    if (key === 'ArrowLeft') return focus(filters[i - 1] || $('#orbit'));
-    if (key === 'ArrowRight') return focus(filters[i + 1] || current);
-  }
-  if (current?.matches('#all-off')) {
-    if (key === 'ArrowUp') return focus(deviceFilter());
-    if (key === 'ArrowDown') return focus(firstDevice() || scene());
-    if (key === 'ArrowLeft') return focus($('#orbit'));
-  }
-  if (current?.matches('.light-row')) {
-    const rows = [...$('#device-list').querySelectorAll('button:not(:disabled)')], i = rows.indexOf(current);
-    if (key === 'ArrowDown') return focus(rows[i + 1] || scene());
-    if (key === 'ArrowUp') return focus(rows[i - 1] || $('#all-off'));
-    if (key === 'ArrowLeft') return focus($('#orbit'));
-  }
-  if (current?.matches('.scene-button')) {
-    const scenes = [...sceneNodes.values()].filter(b => !b.disabled), i = scenes.indexOf(current);
-    if (key === 'ArrowUp') return focus($('#orbit'));
-    if (key === 'ArrowLeft') return focus(scenes[Math.max(0, i - 1)]);
-    if (key === 'ArrowRight') return focus(scenes[Math.min(scenes.length - 1, i + 1)]);
-  }
-  if (current?.matches('#orbit')) {
-    if (key === 'ArrowUp') return focus(selectedRoom());
-    if (key === 'ArrowDown') return focus(scene());
-    if (key === 'ArrowRight') return focus(firstDevice() || deviceFilter());
-  }
-  if (!all.includes(current)) { /** @type {HTMLElement | null} */ (all[0])?.focus(); return; }
+  if (!all.includes(/** @type {HTMLElement} */ (current))) { /** @type {HTMLElement | null} */ (all[0])?.focus(); return; }
   const a = current.getBoundingClientRect(), ax = a.x + a.width / 2, ay = a.y + a.height / 2;
   let best = null, score = Infinity;
   for (const b of all) {
@@ -455,7 +456,7 @@ function navigate(key) {
   if (best) { /** @type {HTMLElement} */ (best).focus({ preventScroll: true }); best.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }); }
 }
 function back() {
-  if (modal) { closeModal(); return true; }
+  if (modals.handleBack()) return true;
   if (orbiting) { orbiting = false; $('#orbit')?.classList.remove('active'); return true; }
   if (room !== 'all') { selectRoom('all'); /** @type {HTMLElement | null} */ (document.querySelector('[data-room="all"]'))?.focus(); return true; }
   return false;
@@ -465,7 +466,7 @@ document.addEventListener('keydown', e => {
     e.preventDefault(); if (!back()) window.close(); return;
   }
   if (shouldIgnoreDeviceRepeat(e)) { e.preventDefault(); return; }
-  if (orbiting && !modal) {
+  if (orbiting && !modals.isOpen()) {
     if (e.key.startsWith('Arrow')) { e.preventDefault(); world?.orbit(e.key === 'ArrowLeft' ? -4 : e.key === 'ArrowRight' ? 4 : 0, e.key === 'ArrowUp' ? 3 : e.key === 'ArrowDown' ? -3 : 0); }
     if (e.key === 'Enter') { e.preventDefault(); back(); }
     return;
