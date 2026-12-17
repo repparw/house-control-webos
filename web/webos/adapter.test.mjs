@@ -400,3 +400,58 @@ test('publishes light capabilities, the app version and the supported temperatur
   await assert.rejects(webosAPI('/api/action', { kind: 'lightSet', id: 'ha', temp: Number.NaN }), /Invalid colour temperature/);
   await webosAPI('/api/webos/ha/disconnect', {});
 });
+
+test('ignores unrelated HA state_changed frames without dispatching UI events or writing cache', async () => {
+  await install();
+  const win = new EventTarget();
+  const prevWindow = globalThis.window;
+  globalThis.window = /** @type {any} */ (win);
+  let changeEvents = 0;
+  win.addEventListener('weboshomechange', () => { changeEvents++; });
+
+  let stateWrites = 0;
+  const origSetItem = globalThis.localStorage.setItem;
+  globalThis.localStorage.setItem = (key, value) => {
+    if (key === 'house-control:webos:state:v1') stateWrites++;
+    origSetItem(key, value);
+  };
+
+  try {
+    await connect();
+    await tick();
+    changeEvents = 0;
+    stateWrites = 0;
+
+    const socket = FakeSocket.instances[0];
+    for (let i = 0; i < 25; i++) {
+      socket.emitState('sensor.power_meter', String(100 + i));
+    }
+    await tick();
+    assert.equal(changeEvents, 0);
+    assert.equal(stateWrites, 0);
+
+    // A linked device update with identical state also skips redundant UI/cache work.
+    socket.emitState('light.ha', 'off');
+    await tick();
+    assert.equal(changeEvents, 0);
+    assert.equal(stateWrites, 0);
+
+    // An actual linked device change dispatches weboshomechange immediately.
+    socket.emitState('light.ha', 'on');
+    await tick();
+    assert.equal(changeEvents, 1);
+
+    // Hiding the app flushes the pending debounced cache write synchronously.
+    await webosAPI('/api/webos/visibility', { visible: false });
+    assert.equal(stateWrites, 1);
+    const persisted = JSON.parse(globalThis.localStorage.getItem('house-control:webos:state:v1'));
+    assert.equal(persisted.version, 2);
+    assert.equal(persisted.plan, undefined);
+    assert.equal(persisted.state.lights.ha.on, true);
+    await webosAPI('/api/webos/visibility', { visible: true });
+    await webosAPI('/api/webos/ha/disconnect', {});
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+

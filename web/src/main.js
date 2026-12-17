@@ -30,11 +30,34 @@ const appVersion = () => bundle?.appVersion || (typeof __APP_VERSION__ === 'stri
 // Small TV chips (2 GB, 4 cores) draw the 3D view at a lower internal resolution; the UI stays sharp.
 const RES = (navigator.deviceMemory || 4) <= 2 || (navigator.hardwareConcurrency || 8) <= 4 ? 0.62 : 1;
 function toast(message) { const n = $('#toast'); if (!n) return; n.textContent = message; n.classList.add('visible'); clearTimeout(toastTimer); toastTimer = setTimeout(() => n.classList.remove('visible'), 4500); }
+function sameValue(a, b) {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!sameValue(a[i], b[i])) return false;
+    return true;
+  }
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const key of keys) {
+    if (!Object.hasOwn(b, key) || !sameValue(a[key], b[key])) return false;
+  }
+  return true;
+}
 function emit() { for (const fn of store.listeners) fn({ type: 'bulk', remote: true }); }
 function apply(next) {
-  bundle = next; online = !!(next.controlReady ?? next.macOnline);
-  const changed = JSON.stringify(store.state) !== JSON.stringify(next.state);
-  store.state = structuredClone(next.state); if (changed) emit(); update();
+  const prevBundle = bundle;
+  const prevOnline = online;
+  const prevState = store.state;
+  const nextOnline = !!(next.controlReady ?? next.macOnline);
+  const stateChanged = !sameValue(prevState, next.state);
+  const connectionChanged = !sameValue(prevBundle?.connection, next.connection);
+  const operationChanged = !sameValue(prevBundle?.operation, next.operation);
+  const onlineChanged = prevOnline !== nextOnline;
+  bundle = next; online = nextOnline; store.state = next.state;
+  if (stateChanged) emit();
+  if (stateChanged || connectionChanged || onlineChanged || operationChanged) update();
   const op = next.operation;
   if (op?.finishedAt && op.failed && op.id !== reportedOperation) {
     reportedOperation = op.id;
