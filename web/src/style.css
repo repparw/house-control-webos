@@ -207,3 +207,18 @@ button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fi
 .color-swatch{width:2.4rem;height:2.4rem;padding:.22rem;border-radius:50%;background:transparent;border:2px solid transparent}
 .color-swatch[aria-pressed="true"]{border-color:var(--text);background:var(--glass)}
 .color-dot{display:block;width:100%;height:100%;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
+
+/* ---- Single-pointer 3D camera controls beside Explore in 3D ---- */
+.stage-controls{position:absolute;left:.1rem;right:.1rem;bottom:.6rem;display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;pointer-events:none;z-index:2}
+.stage-controls>*{pointer-events:auto}
+.stage-controls .orbit-button{position:static}
+.camera-controls{display:inline-flex;align-items:center;gap:.35rem;padding:.28rem;background:var(--glass);border:1px solid var(--line);border-radius:1.6rem;backdrop-filter:blur(12px)}
+.camera-controls[hidden]{display:none}
+.camera-control-button{min-width:2.4rem;min-height:2.4rem;width:2.4rem;height:2.4rem;padding:0;border-radius:50%;background:var(--glass);border:1px solid var(--line);color:var(--text);font-size:.95rem;line-height:1}
+.camera-control-button svg{width:1.15rem;height:1.15rem}
+.camera-control-button:hover:not(:disabled){background:var(--glass-2)}
+.camera-control-button:focus-visible{background:var(--fbg)!important;color:var(--fink)!important;outline:.14rem solid var(--ring);outline-offset:.12rem}
+.camera-control-button:focus-visible svg{color:var(--fink)!important}
+@media(max-aspect-ratio:1/1){
+  .stage-controls{left:.2rem;right:.2rem;bottom:.6rem;gap:.45rem}
+}

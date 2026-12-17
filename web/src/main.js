@@ -1,7 +1,7 @@
 import './style.css';
 import { createHACredentialStore } from './webos-credentials.js';
 import { createHASetupForm } from './webos-setup.js';
-import { createElement, House, Settings2, ChevronLeft, ChevronRight, Lightbulb, Power, Minus, Plus, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Info, HandHeart } from 'lucide';
+import { createElement, House, Settings2, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Lightbulb, Power, Minus, Plus, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, RotateCcw, Check, ArrowLeft, Smartphone, RefreshCw, Info, HandHeart } from 'lucide';
 import QRCode from 'qrcode';
 import { normalize } from '@house-control/visuals';
 import { createWorld } from './vendor/three/world.js';
@@ -9,12 +9,13 @@ import { api } from './api.js';
 import { ABOUT, SUPPORT_INTRO, SUPPORT_LINKS } from './support.js';
 import { applyAppearance, createAppearanceSelector, getAppearanceMode, setAppearanceMode } from './webos-theme.js';
 import { attachLightRowInput, createLightControlsPanel, shouldIgnoreDeviceRepeat } from './webos-light-modal.js';
+import { createCameraControls } from './webos-camera-controls.js';
 
 const credentials = createHACredentialStore();
 const app = document.querySelector('#app');
 const $ = (s) => document.querySelector(s);
 function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
-const icons = { House, Settings2, Lightbulb, Power, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Minus, Plus, ChevronLeft, ChevronRight, Info, HandHeart };
+const icons = { House, Settings2, Lightbulb, Power, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, RotateCcw, Check, ArrowLeft, Smartphone, RefreshCw, Minus, Plus, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Info, HandHeart };
 function icon(name, size = 24) { return createElement(icons[name] || House, { width: size, height: size, 'stroke-width': 1.65 }); }
 function button(label, name, action, cls = '') {
   const b = el('button', cls); b.type = 'button'; b.setAttribute('aria-label', label);
@@ -24,7 +25,7 @@ const modes = { cool: 'Cooling', heat: 'Heating', auto: 'Auto', dry: 'Dry', fan:
 let config, bundle, world, resizeObserver, deviceKind = 'lights', room = 'all', online = false, busy = false, orbiting = false, modal = null, lastFocus = null;
 let store = { state: { lights: {}, acs: {}, scene: null }, listeners: new Set(), on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); } };
 let lightNodes = new Map(), acNodes = new Map(), sceneNodes = new Map();
-let activeLightModal = null, lightRowDetach = [];
+let activeLightModal = null, lightRowDetach = [], cameraControls = null;
 let toastTimer, reportedOperation;
 const appVersion = () => bundle?.appVersion || (typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '');
 // Small TV chips (2 GB, 4 cores) draw the 3D view at a lower internal resolution; the UI stays sharp.
@@ -56,7 +57,7 @@ function deviceStatus(s) {
 }
 function roomName(id) { return config.rooms.find(r => r.id === id)?.name || ''; }
 function selectRoom(id) {
-  room = id; world?.focus(id === 'all' ? null : { kind: 'room', id });
+  room = id; world?.focus(id === 'all' ? null : { kind: 'room', id }); cameraControls?.resetZoom();
   for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-room]'))) {
     const selected = b.dataset.room === id;
     b.classList.toggle('selected', selected);
@@ -182,8 +183,12 @@ function render() {
   const status = el('p'); status.id = 'status';
   caption.append(title, summary, status);
   const canvas = el('canvas'); canvas.id = 'world'; canvas.setAttribute('aria-label', 'Interactive 3D home model');
-  const orbit = button('Explore in 3D', 'Rotate3d', () => { orbiting = !orbiting; orbit.classList.toggle('active', orbiting); toast(orbiting ? 'Arrow keys rotate the model · OK or Back to finish' : 'Remote navigation'); }, 'orbit-button'); orbit.id = 'orbit';
-  stage.append(canvas, caption, orbit);
+  const stageControls = el('div', 'stage-controls');
+  const orbit = button('Explore in 3D', 'Rotate3d', () => setOrbiting(!orbiting, true), 'orbit-button'); orbit.id = 'orbit'; orbit.setAttribute('aria-expanded', 'false');
+  cameraControls = createCameraControls({ getWorld: () => world, createIcon: name => icon(name, 20) });
+  orbiting = false;
+  stageControls.append(orbit, cameraControls.element);
+  stage.append(canvas, caption, stageControls);
   const aside = el('aside', 'controls'); const heading = el('div', 'controls-heading'); const count = el('span'); count.id = 'device-count'; heading.append(el('h2', '', 'Devices'), count);
   const off = button('Lights off', 'Power', () => command({ kind: room === 'all' ? 'allLights' : 'room', ...(room === 'all' ? {} : { id: room }), on: false }), 'all-off'); off.id = 'all-off';
   const filters = el('div', 'device-filters');
@@ -454,9 +459,19 @@ function navigate(key) {
   }
   if (best) { /** @type {HTMLElement} */ (best).focus({ preventScroll: true }); best.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }); }
 }
+function setOrbiting(next, announce = false) {
+  orbiting = Boolean(next);
+  const orbitBtn = /** @type {HTMLElement | null} */ ($('#orbit'));
+  const wasInControls = Boolean(!orbiting && (cameraControls?.element.contains(document.activeElement) || !document.activeElement || document.activeElement === document.body));
+  orbitBtn?.classList.toggle('active', orbiting);
+  orbitBtn?.setAttribute('aria-expanded', String(orbiting));
+  cameraControls?.setOpen(orbiting);
+  if (wasInControls) orbitBtn?.focus({ preventScroll: true });
+  if (announce) toast(orbiting ? 'Use arrow keys, +/-/0, or on-screen controls · Back to finish' : 'Remote navigation');
+}
 function back() {
   if (modal) { closeModal(); return true; }
-  if (orbiting) { orbiting = false; $('#orbit')?.classList.remove('active'); return true; }
+  if (orbiting) { setOrbiting(false); return true; }
   if (room !== 'all') { selectRoom('all'); /** @type {HTMLElement | null} */ (document.querySelector('[data-room="all"]'))?.focus(); return true; }
   return false;
 }
@@ -466,8 +481,11 @@ document.addEventListener('keydown', e => {
   }
   if (shouldIgnoreDeviceRepeat(e)) { e.preventDefault(); return; }
   if (orbiting && !modal) {
-    if (e.key.startsWith('Arrow')) { e.preventDefault(); world?.orbit(e.key === 'ArrowLeft' ? -4 : e.key === 'ArrowRight' ? 4 : 0, e.key === 'ArrowUp' ? 3 : e.key === 'ArrowDown' ? -3 : 0); }
-    if (e.key === 'Enter') { e.preventDefault(); back(); }
+    if (e.key.startsWith('Arrow')) { e.preventDefault(); world?.orbit(e.key === 'ArrowLeft' ? -4 : e.key === 'ArrowRight' ? 4 : 0, e.key === 'ArrowUp' ? 3 : e.key === 'ArrowDown' ? -3 : 0); return; }
+    if (e.key === '+' || e.key === '=') { e.preventDefault(); cameraControls?.zoomIn(); return; }
+    if (e.key === '-' || e.key === '_') { e.preventDefault(); cameraControls?.zoomOut(); return; }
+    if (e.key === '0') { e.preventDefault(); cameraControls?.resetView(); return; }
+    if (e.key === 'Enter' && !cameraControls?.element.contains(document.activeElement)) { e.preventDefault(); back(); }
     return;
   }
   if (e.key.startsWith('Arrow')) { e.preventDefault(); navigate(e.key); }
