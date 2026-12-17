@@ -8,6 +8,10 @@ import {
   KELVIN_PRESETS,
   shouldIgnoreDeviceRepeat,
   attachLightRowInput,
+  hasAdjustableLightCapabilities,
+  syncLightAdjustButton,
+  attachLightAdjustInput,
+  resolveLightListNavigation,
   createLightControlsPanel,
 } from '../src/webos-light-modal.js';
 
@@ -356,6 +360,8 @@ test('shouldIgnoreDeviceRepeat drops held OK/Space on device controls only', () 
   const doc = createDocument();
   const row = doc.createElement('button');
   row.className = 'light-row';
+  const adjust = doc.createElement('button');
+  adjust.className = 'light-adjust';
   const power = doc.createElement('button');
   power.className = 'power';
   const step = doc.createElement('button');
@@ -366,7 +372,7 @@ test('shouldIgnoreDeviceRepeat drops held OK/Space on device controls only', () 
   allOff.id = 'all-off';
   const plain = doc.createElement('div');
 
-  for (const [name, element] of [['.light-row', row], ['.power', power], ['.step', step], ['.scene-button', scene], ['#all-off', allOff]]) {
+  for (const [name, element] of [['.light-row', row], ['.light-adjust', adjust], ['.power', power], ['.step', step], ['.scene-button', scene], ['#all-off', allOff]]) {
     assert.equal(shouldIgnoreDeviceRepeat(keyEvent('keydown', { key: 'Enter', repeat: true, target: element })), true, `${name} Enter`);
     assert.equal(shouldIgnoreDeviceRepeat(keyEvent('keydown', { key: ' ', repeat: true, target: element })), true, `${name} Space`);
     assert.equal(shouldIgnoreDeviceRepeat(keyEvent('keydown', { keyCode: 13, repeat: true, target: element })), true, `${name} keyCode 13`);
@@ -493,6 +499,138 @@ test('detach removes listeners and clears pending timers', () => {
   button.dispatchEvent({ type: 'click' });
   assert.equal(harness.toggles, 0);
   assert.equal(harness.longPresses, 0);
+});
+
+// --- Adjust button capability gating, single-press input, and navigation ----
+
+test('hasAdjustableLightCapabilities gates on brightness, temp, or color', () => {
+  assert.equal(hasAdjustableLightCapabilities(null), false);
+  assert.equal(hasAdjustableLightCapabilities({}), false);
+  assert.equal(hasAdjustableLightCapabilities({ capabilities: { brightness: false, temp: false, color: false } }), false);
+  assert.equal(hasAdjustableLightCapabilities({ capabilities: { brightness: true, temp: false, color: false } }), true);
+  assert.equal(hasAdjustableLightCapabilities({ capabilities: { brightness: false, temp: true, color: false } }), true);
+  assert.equal(hasAdjustableLightCapabilities({ capabilities: { brightness: false, temp: false, color: true } }), true);
+  assert.equal(hasAdjustableLightCapabilities({ capabilities: { brightness: true, temp: true, color: true } }), true);
+});
+
+test('syncLightAdjustButton updates aria-label, hidden, and disabled state', () => {
+  const doc = createDocument();
+  const adjust = doc.createElement('button');
+  adjust.className = 'light-adjust';
+
+  syncLightAdjustButton(adjust, 'Ceiling', {
+    controlEnabled: true,
+    capabilities: { brightness: true, temp: false, color: false },
+  });
+  assert.equal(adjust.hidden, false);
+  assert.equal(adjust.disabled, false);
+  assert.equal(adjust.getAttribute('aria-label'), 'Adjust Ceiling');
+
+  syncLightAdjustButton(adjust, 'Bed lamp', {
+    controlEnabled: false,
+    capabilities: { brightness: false, temp: true, color: false },
+  });
+  assert.equal(adjust.hidden, false);
+  assert.equal(adjust.disabled, true);
+  assert.equal(adjust.getAttribute('aria-label'), 'Adjust Bed lamp');
+
+  syncLightAdjustButton(adjust, 'Porch', {
+    controlEnabled: true,
+    capabilities: { brightness: false, temp: false, color: false },
+  });
+  assert.equal(adjust.hidden, true);
+  assert.equal(adjust.disabled, false);
+  assert.equal(adjust.getAttribute('aria-label'), 'Adjust Porch');
+});
+
+test('attachLightAdjustInput opens immediately on click, Enter, or Space and ignores repeats or disabled state', () => {
+  const doc = createDocument();
+  const adjust = doc.createElement('button');
+  adjust.className = 'light-adjust';
+  let opens = 0;
+  const detach = attachLightAdjustInput(adjust, { onOpen: () => { opens += 1; } });
+
+  adjust.dispatchEvent({ type: 'click' });
+  assert.equal(opens, 1, 'pointer click opens immediately');
+
+  const enter = keyEvent('keydown', { key: 'Enter', target: adjust });
+  adjust.dispatchEvent(enter);
+  assert.equal(enter.defaultPrevented, true);
+  assert.equal(opens, 2, 'single Enter opens immediately');
+
+  const space = keyEvent('keydown', { key: ' ', target: adjust });
+  adjust.dispatchEvent(space);
+  assert.equal(space.defaultPrevented, true);
+  assert.equal(opens, 3, 'single Space opens immediately');
+
+  const keyCodeEnter = keyEvent('keydown', { keyCode: 13, target: adjust });
+  adjust.dispatchEvent(keyCodeEnter);
+  assert.equal(keyCodeEnter.defaultPrevented, true);
+  assert.equal(opens, 4, 'webOS keyCode 13 opens immediately');
+
+  const repeatEnter = keyEvent('keydown', { key: 'Enter', repeat: true, target: adjust });
+  adjust.dispatchEvent(repeatEnter);
+  assert.equal(repeatEnter.defaultPrevented, true);
+  const repeatSpace = keyEvent('keydown', { key: ' ', repeat: true, target: adjust });
+  adjust.dispatchEvent(repeatSpace);
+  assert.equal(repeatSpace.defaultPrevented, true);
+  assert.equal(opens, 4, 'held repeats do not reopen');
+
+  adjust.disabled = true;
+  adjust.dispatchEvent({ type: 'click' });
+  adjust.dispatchEvent(keyEvent('keydown', { key: 'Enter', target: adjust }));
+  adjust.dispatchEvent(keyEvent('keydown', { key: ' ', target: adjust }));
+  assert.equal(opens, 4, 'disabled button does not open');
+
+  adjust.disabled = false;
+  detach();
+  adjust.dispatchEvent({ type: 'click' });
+  adjust.dispatchEvent(keyEvent('keydown', { key: 'Enter', target: adjust }));
+  assert.equal(opens, 4, 'detach removes listeners');
+});
+
+test('resolveLightListNavigation moves cleanly across adjustable, on/off-only, and disabled rows', () => {
+  const doc = createDocument();
+  const list = doc.createElement('div');
+  const addRow = ({ adjustable = true, disabled = false } = {}) => {
+    const item = doc.createElement('div');
+    item.className = 'light-item';
+    const row = doc.createElement('button');
+    row.className = 'light-row';
+    row.disabled = disabled;
+    const adjust = doc.createElement('button');
+    adjust.className = 'light-adjust';
+    adjust.hidden = !adjustable;
+    adjust.disabled = disabled;
+    item.append(row, adjust);
+    list.append(item);
+    return { row, adjust };
+  };
+
+  const first = addRow({ adjustable: true });
+  const second = addRow({ adjustable: false });
+  const third = addRow({ adjustable: true, disabled: true });
+  const fourth = addRow({ adjustable: true });
+
+  // Horizontal moves between .light-row and .light-adjust
+  assert.equal(resolveLightListNavigation(list, first.row, 'ArrowRight'), first.adjust);
+  assert.equal(resolveLightListNavigation(list, first.adjust, 'ArrowLeft'), first.row);
+  assert.equal(resolveLightListNavigation(list, first.adjust, 'ArrowRight'), first.adjust);
+  assert.equal(resolveLightListNavigation(list, first.row, 'ArrowLeft'), 'orbit');
+  assert.equal(resolveLightListNavigation(list, second.row, 'ArrowRight'), second.row, 'on/off-only row stays put on ArrowRight');
+
+  // Vertical moves from .light-row skip disabled rows and hit boundaries
+  assert.equal(resolveLightListNavigation(list, first.row, 'ArrowUp'), 'all-off');
+  assert.equal(resolveLightListNavigation(list, first.row, 'ArrowDown'), second.row);
+  assert.equal(resolveLightListNavigation(list, second.row, 'ArrowDown'), fourth.row, 'skips disabled third row');
+  assert.equal(resolveLightListNavigation(list, fourth.row, 'ArrowDown'), 'scene');
+  assert.equal(resolveLightListNavigation(list, fourth.row, 'ArrowUp'), second.row);
+
+  // Vertical moves from .light-adjust fall back to .light-row on on/off-only rows
+  assert.equal(resolveLightListNavigation(list, first.adjust, 'ArrowUp'), 'all-off');
+  assert.equal(resolveLightListNavigation(list, first.adjust, 'ArrowDown'), second.row, 'falls back to .light-row when next row is on/off-only');
+  assert.equal(resolveLightListNavigation(list, fourth.adjust, 'ArrowUp'), second.row, 'falls back to .light-row going up to on/off-only row');
+  assert.equal(resolveLightListNavigation(list, fourth.adjust, 'ArrowDown'), 'scene');
 });
 
 // --- Capability matrix ------------------------------------------------------

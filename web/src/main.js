@@ -1,20 +1,20 @@
 import './style.css';
 import { createHACredentialStore } from './webos-credentials.js';
 import { createHASetupForm } from './webos-setup.js';
-import { createElement, House, Settings2, ChevronLeft, ChevronRight, Lightbulb, Power, Minus, Plus, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Info, HandHeart } from 'lucide';
+import { createElement, House, Settings2, SlidersHorizontal, ChevronLeft, ChevronRight, Lightbulb, Power, Minus, Plus, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Info, HandHeart } from 'lucide';
 import QRCode from 'qrcode';
 import { normalize } from '@house-control/visuals';
 import { createWorld } from './vendor/three/world.js';
 import { api } from './api.js';
 import { ABOUT, SUPPORT_INTRO, SUPPORT_LINKS } from './support.js';
 import { applyAppearance, createAppearanceSelector, getAppearanceMode, setAppearanceMode } from './webos-theme.js';
-import { attachLightRowInput, createLightControlsPanel, shouldIgnoreDeviceRepeat } from './webos-light-modal.js';
+import { attachLightAdjustInput, attachLightRowInput, createLightControlsPanel, resolveLightListNavigation, shouldIgnoreDeviceRepeat, syncLightAdjustButton } from './webos-light-modal.js';
 
 const credentials = createHACredentialStore();
 const app = document.querySelector('#app');
 const $ = (s) => document.querySelector(s);
 function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
-const icons = { House, Settings2, Lightbulb, Power, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Minus, Plus, ChevronLeft, ChevronRight, Info, HandHeart };
+const icons = { House, Settings2, SlidersHorizontal, Lightbulb, Power, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Minus, Plus, ChevronLeft, ChevronRight, Info, HandHeart };
 function icon(name, size = 24) { return createElement(icons[name] || House, { width: size, height: size, 'stroke-width': 1.65 }); }
 function button(label, name, action, cls = '') {
   const b = el('button', cls); b.type = 'button'; b.setAttribute('aria-label', label);
@@ -94,19 +94,29 @@ function renderDevices() {
     card.append(top, dial, info); list.append(card); acNodes.set(d.id, { card, power, name, target, mode, current, minus, plus });
   }
   for (const d of lights) {
+    const item = el('div', 'light-item');
     const b = el('button', 'light-row'); b.type = 'button';
     const lamp = el('span', 'light-icon'); lamp.append(icon('Lightbulb'));
     const title = el('span', 'light-title'); const name = el('strong', '', d.name); const detail = el('small'); title.append(name, detail);
     const toggle = el('span', 'toggle'); toggle.append(el('i'));
     b.append(lamp, title, toggle);
-    lightRowDetach.push(attachLightRowInput(b, {
-      onToggle: () => command({ kind: 'light', id: d.id, on: !store.state.lights[d.id].on }),
-      onLongPress: () => openLightModal(d),
-    }));
+    const adjust = el('button', 'light-adjust'); adjust.type = 'button';
+    adjust.setAttribute('aria-haspopup', 'dialog');
+    adjust.setAttribute('aria-label', `Adjust ${d.name}`);
+    adjust.append(icon('SlidersHorizontal'));
+    lightRowDetach.push(
+      attachLightRowInput(b, {
+        onToggle: () => command({ kind: 'light', id: d.id, on: !store.state.lights[d.id].on }),
+        onLongPress: () => openLightModal(d),
+      }),
+      attachLightAdjustInput(adjust, { onOpen: () => openLightModal(d) }),
+    );
     // On small TV chips the 3D lamp highlight would redraw the model on every move; keep focus instant there.
-    b.onfocus = () => { const u = world?.lights.get(d.id); if (u && RES === 1) { u.hoverGoal = 1; world.setRunning(true); } };
-    b.onblur = () => { const u = world?.lights.get(d.id); if (u && RES === 1) { u.hoverGoal = 0; world.setRunning(true); } };
-    list.append(b); lightNodes.set(d.id, { b, detail, name, lamp });
+    const setHover = goal => { const u = world?.lights.get(d.id); if (u && RES === 1) { u.hoverGoal = goal; world.setRunning(true); } };
+    b.onfocus = adjust.onfocus = () => setHover(1);
+    b.onblur = adjust.onblur = () => setHover(0);
+    item.append(b, adjust);
+    list.append(item); lightNodes.set(d.id, { b, adjust, detail, name, lamp });
   }
 }
 function update() {
@@ -142,6 +152,7 @@ function update() {
     const status = deviceStatus(s);
     if (status) n.detail.textContent += ' · ' + status;
     n.b.disabled = !s.controlEnabled;
+    syncLightAdjustButton(n.adjust, name, s);
   }
   for (const [id, n] of acNodes) {
     const s = store.state.acs[id]; if (!s) continue;
@@ -422,11 +433,12 @@ function navigate(key) {
     if (key === 'ArrowDown') return focus(firstDevice() || scene());
     if (key === 'ArrowLeft') return focus($('#orbit'));
   }
-  if (current?.matches('.light-row')) {
-    const rows = [...$('#device-list').querySelectorAll('button:not(:disabled)')], i = rows.indexOf(current);
-    if (key === 'ArrowDown') return focus(rows[i + 1] || scene());
-    if (key === 'ArrowUp') return focus(rows[i - 1] || $('#all-off'));
-    if (key === 'ArrowLeft') return focus($('#orbit'));
+  if (current?.matches('.light-row, .light-adjust')) {
+    const next = resolveLightListNavigation($('#device-list'), current, key);
+    if (next === 'orbit') return focus($('#orbit'));
+    if (next === 'all-off') return focus($('#all-off'));
+    if (next === 'scene') return focus(scene());
+    if (next) return focus(next);
   }
   if (current?.matches('.scene-button')) {
     const scenes = [...sceneNodes.values()].filter(b => !b.disabled), i = scenes.indexOf(current);

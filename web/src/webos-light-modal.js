@@ -7,7 +7,7 @@
 
 export const LONG_PRESS_MS = 450;
 
-const DEVICE_CONTROL_SELECTOR = '.light-row, .power, .step, .scene-button, #all-off';
+const DEVICE_CONTROL_SELECTOR = '.light-row, .light-adjust, .power, .step, .scene-button, #all-off';
 const STATUS_LABELS = {
   stale: 'Last known',
   unavailable: 'Unavailable',
@@ -178,6 +178,110 @@ export function attachLightRowInput(button, options = {}) {
     button.removeEventListener('pointerleave', onPointerEnd);
     button.removeEventListener('click', onClick);
   };
+}
+
+/**
+ * True when a light exposes at least one adjustable capability (brightness, color
+ * temperature, or RGB color). On/off-only lights omit the Adjust button.
+ * @param {any} state
+ * @returns {boolean}
+ */
+export function hasAdjustableLightCapabilities(state) {
+  const caps = state?.capabilities;
+  return Boolean(caps && (caps.brightness || caps.temp || caps.color));
+}
+
+/**
+ * Synchronize a light row's Adjust button with the latest light name and state.
+ * @param {any} button
+ * @param {string} name
+ * @param {any} state
+ */
+export function syncLightAdjustButton(button, name, state) {
+  const adjustable = hasAdjustableLightCapabilities(state);
+  button.hidden = !adjustable;
+  button.disabled = !state?.controlEnabled;
+  button.setAttribute('aria-label', `Adjust ${name}`);
+}
+
+/**
+ * Attach single-action activation (click, Enter, or Space) to a light's Adjust button
+ * with zero hold timer and repeat/disabled guards.
+ *
+ * @param {any} button
+ * @param {{ onOpen?: () => void }} [options]
+ * @returns {() => void} detach
+ */
+export function attachLightAdjustInput(button, options = {}) {
+  const { onOpen = () => {} } = options;
+
+  const onKeyDown = (event) => {
+    const enter = event.key === 'Enter' || event.keyCode === 13;
+    const space = event.key === ' ';
+    if (!enter && !space) return;
+    event.preventDefault();
+    if (event.repeat || button.disabled) return;
+    onOpen();
+  };
+
+  const onClick = () => {
+    if (button.disabled) return;
+    onOpen();
+  };
+
+  button.addEventListener('keydown', onKeyDown);
+  button.addEventListener('click', onClick);
+
+  return function detach() {
+    button.removeEventListener('keydown', onKeyDown);
+    button.removeEventListener('click', onClick);
+  };
+}
+
+/**
+ * Resolve D-pad arrow navigation within the light device list for both `.light-row`
+ * and `.light-adjust` buttons. Returns the next focus target element, or a boundary
+ * sentinel (`'orbit'`, `'all-off'`, `'scene'`), or `null` if unhandled.
+ *
+ * @param {any} list
+ * @param {any} current
+ * @param {string} key
+ * @returns {any}
+ */
+export function resolveLightListNavigation(list, current, key) {
+  if (!list || !current) return null;
+  const isRow = typeof current.matches === 'function' && current.matches('.light-row');
+  const isAdjust = typeof current.matches === 'function' && current.matches('.light-adjust');
+  if (!isRow && !isAdjust) return null;
+
+  const focusable = node => Boolean(node && !node.disabled && !node.hidden);
+  const items = [...list.querySelectorAll('.light-item')];
+  const entries = items.map(item => ({
+    row: item.querySelector('.light-row'),
+    adjust: item.querySelector('.light-adjust'),
+  }));
+  const index = entries.findIndex(entry => entry.row === current || entry.adjust === current);
+  if (index === -1) return null;
+
+  const entry = entries[index];
+  if (isRow) {
+    if (key === 'ArrowRight') return focusable(entry.adjust) ? entry.adjust : current;
+    if (key === 'ArrowLeft') return 'orbit';
+  } else {
+    if (key === 'ArrowLeft') return focusable(entry.row) ? entry.row : 'orbit';
+    if (key === 'ArrowRight') return current;
+  }
+
+  const step = key === 'ArrowDown' ? 1 : key === 'ArrowUp' ? -1 : 0;
+  if (!step) return null;
+
+  for (let i = index + step; i >= 0 && i < entries.length; i += step) {
+    const candidate = entries[i];
+    if (isAdjust && focusable(candidate.adjust)) return candidate.adjust;
+    if (focusable(candidate.row)) return candidate.row;
+    if (focusable(candidate.adjust)) return candidate.adjust;
+  }
+  return step > 0 ? 'scene' : 'all-off';
 }
 
 /**
