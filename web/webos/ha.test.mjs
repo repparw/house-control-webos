@@ -174,3 +174,74 @@ test('rejects commands when the socket closes', async () => {
   await assert.rejects(client.call('light', 'turn_on', 'light.kitchen'), /not connected/);
   assert.equal(client.connected, false);
 });
+
+test('snapshot invokes onSnapshot once with the reconciled map when provided', async () => {
+  class BatchSocket extends FakeSocket {
+    send(text) {
+      const msg = JSON.parse(text);
+      this.sent.push(msg);
+      if (msg.type === 'auth') queueMicrotask(() => this.emit({ type: 'auth_ok' }));
+      else if (msg.type === 'subscribe_events') queueMicrotask(() => this.emit({
+        id: msg.id, type: 'result', success: true, result: null,
+      }));
+      else if (msg.type === 'get_states') queueMicrotask(() => {
+        const subId = this.sent.find(x => x.type === 'subscribe_events').id;
+        this.emit({ type: 'event', id: subId, event: { data: {
+          entity_id: 'light.kitchen',
+          new_state: { entity_id: 'light.kitchen', state: 'off', last_updated: '2026-11-22T18:05:00Z' },
+        } } });
+        this.emit({
+          id: msg.id, type: 'result', success: true, result: [
+            { entity_id: 'light.kitchen', state: 'on', last_updated: '2026-11-22T18:04:00Z' },
+            { entity_id: 'switch.plug', state: 'on', last_updated: '2026-11-22T18:04:00Z' },
+          ],
+        });
+      });
+    }
+  }
+  const onStateCalls = [];
+  const snapshots = [];
+  const client = new HAConnection(BatchSocket);
+  await client.connect(
+    '192.168.0.20',
+    'a'.repeat(40),
+    state => onStateCalls.push(state),
+    () => {},
+    states => snapshots.push(new Map(states)),
+  );
+  assert.equal(snapshots.length, 1);
+  assert.equal(onStateCalls.length, 0);
+  assert.equal(snapshots[0].size, 2);
+  assert.equal(snapshots[0].get('light.kitchen').state, 'off');
+  assert.equal(snapshots[0].get('switch.plug').state, 'on');
+
+  await client.snapshot();
+  assert.equal(snapshots.length, 2);
+  assert.equal(onStateCalls.length, 0);
+  assert.equal(snapshots[1].get('light.kitchen').state, 'off');
+
+  BatchSocket.last.emit({
+    type: 'event',
+    id: client.subscriptionId,
+    event: { data: {
+      entity_id: 'switch.plug',
+      new_state: { entity_id: 'switch.plug', state: 'off', last_updated: '2026-11-22T18:06:00Z' },
+    } },
+  });
+  assert.equal(onStateCalls.length, 1);
+  assert.equal(onStateCalls[0].entity_id, 'switch.plug');
+  assert.equal(onStateCalls[0].state, 'off');
+  client.close();
+});
+
+test('snapshot falls back to per-entity onState when onSnapshot is omitted', async () => {
+  const onStateCalls = [];
+  const client = new HAConnection(FakeSocket);
+  await client.connect('192.168.0.20', 'a'.repeat(40), state => onStateCalls.push(state));
+  assert.equal(onStateCalls.length, 2);
+  onStateCalls.length = 0;
+  await client.snapshot();
+  assert.equal(onStateCalls.length, 2);
+  assert.deepEqual(onStateCalls.map(s => s.entity_id).sort(), ['light.kitchen', 'switch.plug']);
+  client.close();
+});
