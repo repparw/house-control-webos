@@ -390,9 +390,17 @@ async function openSettings() {
   modal.append(panel); document.body.append(modal); /** @type {HTMLElement | null} */ (panel.querySelector('button'))?.focus();
 }
 async function switchDemo(enabled) { await credentials.clear(); await api('/api/demo', { enabled }); closeModal(); world?.dispose(); config = null; await boot(); }
-function focusables() { return [...(modal || app).querySelectorAll('button:not(:disabled),input,[tabindex="0"]')].filter(e => e.getBoundingClientRect().width && e.getBoundingClientRect().height); }
+function focusables() {
+  /** @type {{ el: Element, rect: DOMRect }[]} */
+  const visible = [];
+  for (const node of (modal || app).querySelectorAll('button:not(:disabled),input,[tabindex="0"]')) {
+    const rect = node.getBoundingClientRect();
+    if (rect.width && rect.height) visible.push({ el: node, rect });
+  }
+  return visible;
+}
 function navigate(key) {
-  const all = focusables(), current = document.activeElement;
+  const current = document.activeElement;
   const focus = (n) => { if (n) { n.focus({ preventScroll: true }); n.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }); } return true; };
   const selectedRoom = () => document.querySelector('[data-room="' + room + '"]');
   const deviceFilter = () => document.querySelector('[data-kind="' + deviceKind + '"]');
@@ -439,12 +447,14 @@ function navigate(key) {
     if (key === 'ArrowDown') return focus(scene());
     if (key === 'ArrowRight') return focus(firstDevice() || deviceFilter());
   }
-  if (!all.includes(current)) { /** @type {HTMLElement | null} */ (all[0])?.focus(); return; }
-  const a = current.getBoundingClientRect(), ax = a.x + a.width / 2, ay = a.y + a.height / 2;
+  const all = focusables();
+  const currentEntry = all.find(entry => entry.el === current);
+  if (!currentEntry) { /** @type {HTMLElement | null} */ (all[0]?.el ?? null)?.focus(); return; }
+  const a = currentEntry.rect, ax = a.x + a.width / 2, ay = a.y + a.height / 2;
   let best = null, score = Infinity;
-  for (const b of all) {
+  for (const { el: b, rect: r } of all) {
     if (b === current) continue;
-    const r = b.getBoundingClientRect(), dx = r.x + r.width / 2 - ax, dy = r.y + r.height / 2 - ay;
+    const dx = r.x + r.width / 2 - ax, dy = r.y + r.height / 2 - ay;
     const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
     const forward = (key === 'ArrowRight' ? dx : key === 'ArrowLeft' ? -dx : key === 'ArrowDown' ? dy : -dy);
     if (forward < 3) continue;
