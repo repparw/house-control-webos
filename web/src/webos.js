@@ -1,4 +1,4 @@
-import { normalize, linkOf } from '@house-control/visuals';
+import { normalize, linkOf } from '@house-control/visuals/config';
 import { HAConnection, haReading, haCalls, haLightCapabilities, haStateTime, isHAControlEntity } from './webos-ha.js';
 
 const PLAN_KEY = 'house-control:webos:demo:v1';
