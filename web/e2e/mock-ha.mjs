@@ -54,6 +54,17 @@ export class MockHomeAssistant {
     for (const client of [...this.#clients]) client.close();
   }
 
+  /** Update a mocked entity and broadcast a state_changed event to subscribers. */
+  pushState(entityId, patch) {
+    if (!this.#entities.has(entityId)) return;
+    const entity = this.#entities.get(entityId);
+    this.#applyState(entityId, {
+      ...patch,
+      attributes: patch.attributes ? { ...entity.attributes, ...patch.attributes } : entity.attributes,
+    });
+    this.#broadcastState(entityId);
+  }
+
   async close() {
     for (const client of [...this.#clients]) client.terminate();
     this.#clients.clear();
