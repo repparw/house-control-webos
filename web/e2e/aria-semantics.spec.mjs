@@ -32,7 +32,7 @@ test('exposes ARIA states, landmarks, hidden icons, and polite live readouts', a
     window.dispatchEvent(new Event('weboshomechange'));
     await new Promise(r => setTimeout(r, 100));
     const afterNoop = count;
-    document.querySelector('.climate-card [aria-label="Raise temperature"]').click();
+    document.querySelector('.climate-card [aria-label^="Raise "][aria-label$=" temperature"]').click();
     await new Promise(r => setTimeout(r, 100));
     observer.disconnect();
     return [afterNoop, count];
