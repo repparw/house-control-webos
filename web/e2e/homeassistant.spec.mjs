@@ -3,7 +3,8 @@
 // state flows into the device list, commands become HA service calls, and a
 // dropped socket moves devices to stale before the client reconnects.
 import { expect, test } from '@playwright/test';
-import { connectHomeAssistant, FIXTURE_TOKEN, gotoApp, importPlan, planFile, startMockHA } from './helpers.mjs';
+import { connectHomeAssistant, FIXTURE_TOKEN, gotoApp, importPlan, openSettings, plan, planFile, startMockHA } from './helpers.mjs';
+import { MockHomeAssistant } from './mock-ha.mjs';
 
 test('connects through the settings form and applies live state and commands', async ({ page }) => {
   const mock = await startMockHA();
@@ -14,12 +15,13 @@ test('connects through the settings form and applies live state and commands', a
 
   await connectHomeAssistant(page, mock.url, FIXTURE_TOKEN);
   // displayName comes from HA's friendly_name, the on/off state from the snapshot.
-  const row = page.getByRole('button', { name: 'Pieza, off' });
+  const row = page.getByRole('button', { name: 'Pieza Living room · Off' });
   await expect(row).toBeEnabled();
+  await expect(row).not.toHaveAttribute('aria-label');
   await expect(row).toContainText('Living room');
 
   await row.click();
-  await expect(page.getByRole('button', { name: 'Pieza, on' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pieza Living room · On' })).toBeVisible();
   expect(mock.calls).toEqual([
     { domain: 'light', service: 'turn_on', service_data: { entity_id: 'light.pieza' } },
   ]);
@@ -32,7 +34,7 @@ test('marks linked devices stale and reconnects after the socket drops', async (
   await gotoApp(page);
   await importPlan(page, await planFile());
   await connectHomeAssistant(page, mock.url, FIXTURE_TOKEN);
-  const row = page.getByRole('button', { name: 'Pieza, off' });
+  const row = page.getByRole('button', { name: 'Pieza Living room · Off' });
   await expect(row).toBeEnabled();
 
   mock.drop();
@@ -46,4 +48,60 @@ test('marks linked devices stale and reconnects after the socket drops', async (
   expect(mock.connections).toBe(2);
   expect(mock.auths).toEqual([FIXTURE_TOKEN, FIXTURE_TOKEN]);
   await mock.close();
+});
+
+test('qualifies air conditioner button labels with unit names and refreshes on HA rename', async ({ page }) => {
+  const acPlan = {
+    ...plan,
+    acs: [
+      { id: 'living-ac', name: 'Living AC', room: 'living', wall: 'north', pos: [1, 1], min: 16, max: 30, link: { service: 'homeassistant', id: 'climate.living_ac' } },
+      { id: 'bedroom-ac', name: 'Bedroom AC', room: 'living', wall: 'south', pos: [4, 1], min: 16, max: 30 },
+    ],
+  };
+  const mock = new MockHomeAssistant({
+    token: FIXTURE_TOKEN,
+    entities: [{
+      entity_id: 'climate.living_ac', state: 'cool',
+      attributes: { friendly_name: 'Living room AC', temperature: 22, current_temperature: 24 },
+      last_updated: new Date().toISOString(),
+    }],
+  });
+  await mock.start();
+  await gotoApp(page);
+  await importPlan(page, { name: 'climate-home.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(acPlan)) });
+  await connectHomeAssistant(page, mock.url, FIXTURE_TOKEN);
+
+  await page.getByRole('button', { name: 'Climate' }).click();
+  const labels = () => page.locator('#device-list .climate-card button').evaluateAll(els => els.map(e => e.getAttribute('aria-label')));
+  await expect.poll(labels).toEqual([
+    'Living room AC power', 'Lower Living room AC temperature', 'Raise Living room AC temperature',
+    'Bedroom AC power', 'Lower Bedroom AC temperature', 'Raise Bedroom AC temperature',
+  ]);
+
+  mock.pushState('climate.living_ac', { attributes: { friendly_name: 'Lounge AC' } });
+  await expect.poll(labels).toEqual([
+    'Lounge AC power', 'Lower Lounge AC temperature', 'Raise Lounge AC temperature',
+    'Bedroom AC power', 'Lower Bedroom AC temperature', 'Raise Bedroom AC temperature',
+  ]);
+  await mock.close();
+});
+
+test('yields horizontal arrows for caret editing while keeping ArrowDown navigation in settings', async ({ page }) => {
+  await gotoApp(page);
+  await openSettings(page);
+
+  const urlInput = page.locator('.login-form input[type="text"]');
+  const tokenInput = page.locator('.login-form input[type="password"]');
+
+  await urlInput.fill('http://ha.local:8123');
+  await page.keyboard.press('ArrowLeft');
+  await expect(urlInput).toBeFocused();
+  expect(await urlInput.evaluate(el => el.selectionStart)).toBe(19);
+
+  await page.keyboard.press('ArrowRight');
+  await expect(urlInput).toBeFocused();
+  expect(await urlInput.evaluate(el => el.selectionStart)).toBe(20);
+
+  await page.keyboard.press('ArrowDown');
+  await expect(tokenInput).toBeFocused();
 });
