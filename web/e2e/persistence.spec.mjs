@@ -33,3 +33,18 @@ test('keeps theme, plan and encrypted credentials across reload', async ({ page 
   expect(Object.keys(storage)).toContain('house-control-ha-encrypted-v1');
   await mock.close();
 });
+
+test('resetting bundled demo from a single room resets room filter to Whole home', async ({ page }) => {
+  await gotoApp(page);
+  const firstRoom = page.locator('[data-room]:not([data-room="all"])').first();
+  await firstRoom.click();
+  await expect(firstRoom).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#room-title')).not.toHaveText('Whole home');
+
+  await openSettings(page);
+  await page.getByRole('button', { name: 'Reset bundled demo' }).click();
+
+  await expect(page.locator('.modal-backdrop')).toHaveCount(0);
+  await expect(page.locator('#room-title')).toHaveText('Whole home');
+  await expect(page.locator('[data-room="all"]')).toHaveAttribute('aria-pressed', 'true');
+});

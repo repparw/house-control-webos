@@ -103,7 +103,7 @@ function makeHome(plan, options = {}) {
   const mode = options.mode || 'standalone';
   const next = {
     mode, revision: crypto.randomUUID(), appVersion: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : null, plan: structuredClone(plan),
-    controlReady: mode === 'demo', macOnline: mode === 'demo',
+    controlReady: mode === 'demo',
     state: {
       lights: Object.fromEntries(config.lights.map(d => [d.id, initialDeviceState('lights', d)])),
       acs: Object.fromEntries(config.acs.map(d => [d.id, initialDeviceState('acs', d)])),
@@ -316,7 +316,6 @@ function setConnectionStatus(state, label, error = null) {
   if (!home) return;
   home.mode = state === 'demo' || (home.mode === 'demo' && !haCredentials) ? 'demo' : 'standalone';
   home.controlReady = state === 'connected' || state === 'demo';
-  home.macOnline = state === 'connected';
   home.connection = {
     state,
     foreground,
