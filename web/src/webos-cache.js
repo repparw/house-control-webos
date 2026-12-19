@@ -180,8 +180,9 @@ export function createStateCache({ stateKey, getStorage, getHome, getPendingComm
         notifyScheduled = true;
         const gen = notifyGen;
         queueMicrotask(() => {
+          if (gen !== notifyGen) return;
           notifyScheduled = false;
-          if (gen === notifyGen && getHome()) globalThis.window?.dispatchEvent(new Event('weboshomechange'));
+          if (getHome()) globalThis.window?.dispatchEvent(new Event('weboshomechange'));
         });
       }
       dirty = true;

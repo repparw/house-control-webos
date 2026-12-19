@@ -1,7 +1,7 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { fingerprint, restoreCachedState, serializeStateCache, snapshotDeviceState, deviceStateChanged } from '../src/webos-cache.js';
+import { fingerprint, restoreCachedState, serializeStateCache, snapshotDeviceState, deviceStateChanged, createStateCache } from '../src/webos-cache.js';
 
 const STATE_KEY = 'house-control:webos:state:v1';
 const demoLoftPlan = JSON.parse(await readFile(new URL('../public/plans/demo-loft.json', import.meta.url), 'utf8'));
@@ -181,4 +181,30 @@ test('connect emits once, pagehide flushes pending state for reload, and /api/de
     mock.timers.tick(1000);
     assert.equal(store.has(STATE_KEY), false);
   });
+});
+
+test('createStateCache does not emit duplicate weboshomechange after cancel and reschedule', async () => {
+  const prevWindow = globalThis.window;
+  const win = new EventTarget();
+  let events = 0;
+  win.addEventListener('weboshomechange', () => { events++; });
+  globalThis.window = /** @type {any} */ (win);
+  const cache = createStateCache({
+    stateKey: STATE_KEY,
+    getStorage: () => null,
+    getHome: () => ({ plan: demoLoftPlan, state: { lights: {}, acs: {} } }),
+    getPendingCommands: () => new Map(),
+    debounceMs: 500,
+  });
+  try {
+    cache.schedule(); // queues stale microtask (gen 0)
+    queueMicrotask(() => { cache.schedule(); }); // runs right after stale microtask, before gen 1 drains
+    cache.cancel(); // advances to gen 1
+    cache.schedule(); // queues active microtask (gen 1)
+    await flushMicrotasks();
+    assert.equal(events, 1);
+  } finally {
+    cache.cancel();
+    globalThis.window = prevWindow;
+  }
 });
