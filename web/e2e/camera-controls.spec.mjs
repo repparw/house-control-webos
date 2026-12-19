@@ -3,8 +3,8 @@
 import { expect, test } from '@playwright/test';
 import { gotoApp } from './helpers.mjs';
 
-async function readTvPoint(page) {
-  return page.evaluate(() => window.__houseTV?.world?.tvPoint?.() ?? null);
+async function readProjectedPoint(page) {
+  return page.evaluate(() => window.__houseTV?.world?.project?.({ x: 2, y: 1, z: 2 }) ?? null);
 }
 
 function pointDelta(a, b) {
@@ -35,15 +35,15 @@ test('Explore in 3D reveals single-pointer camera controls and shifts the 3D vie
     expect(box.height).toBeGreaterThanOrEqual(24);
   }
 
-  // Wait for the initial intro camera sweep to settle so tvPoint deltas reflect our clicks.
+  // Wait for the initial intro camera sweep to settle so projected deltas reflect our clicks.
   await expect.poll(async () => {
-    const first = await readTvPoint(page);
+    const first = await readProjectedPoint(page);
     await page.waitForTimeout(150);
-    const second = await readTvPoint(page);
+    const second = await readProjectedPoint(page);
     return first && second ? pointDelta(first, second) : 1;
   }, { timeout: 10_000 }).toBeLessThan(0.002);
 
-  const beforeRotate = await readTvPoint(page);
+  const beforeRotate = await readProjectedPoint(page);
   expect(beforeRotate).not.toBeNull();
 
   const rotateRight = group.getByRole('button', { name: 'Rotate right' });
@@ -51,15 +51,15 @@ test('Explore in 3D reveals single-pointer camera controls and shifts the 3D vie
   await rotateRight.click();
   await rotateRight.click();
 
-  await expect.poll(async () => pointDelta(beforeRotate, await readTvPoint(page)), { timeout: 5_000 })
+  await expect.poll(async () => pointDelta(beforeRotate, await readProjectedPoint(page)), { timeout: 5_000 })
     .toBeGreaterThan(0.005);
 
-  const beforeZoom = await readTvPoint(page);
+  const beforeZoom = await readProjectedPoint(page);
   const zoomIn = group.getByRole('button', { name: 'Zoom in' });
   await zoomIn.click();
   await zoomIn.click();
 
-  await expect.poll(async () => pointDelta(beforeZoom, await readTvPoint(page)), { timeout: 5_000 })
+  await expect.poll(async () => pointDelta(beforeZoom, await readProjectedPoint(page)), { timeout: 5_000 })
     .toBeGreaterThan(0.005);
 
   // Focusing a camera button and pressing Enter activates it instead of exiting 3D mode.
