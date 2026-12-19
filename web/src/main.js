@@ -1,6 +1,6 @@
 import './style.css';
 import { createHACredentialStore } from './webos-credentials.js';
-import { createElement, House, Settings2, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Lightbulb, Power, Minus, Plus, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, RotateCcw, Check, ArrowLeft, Smartphone, RefreshCw, Info, HandHeart } from 'lucide';
+import { createElement, House, Settings2, ChevronLeft, ChevronRight, Lightbulb, Power, Minus, Plus, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Info, HandHeart } from 'lucide';
 import { normalize } from '@house-control/visuals';
 import { createWorld } from './vendor/three/world.js';
 import { api } from './api.js';
@@ -14,7 +14,7 @@ import { TV_RENDERER_OPTIONS } from './vendor/three/tv.js';
 const credentials = createHACredentialStore();
 const app = /** @type {HTMLElement} */ (document.querySelector('#app'));
 const $ = (s) => document.querySelector(s);
-const icons = { House, Settings2, Lightbulb, Power, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, RotateCcw, Check, ArrowLeft, Smartphone, RefreshCw, Minus, Plus, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Info, HandHeart };
+const icons = { House, Settings2, Lightbulb, Power, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Minus, Plus, ChevronLeft, ChevronRight, Info, HandHeart };
 function icon(name, size = 24) { return createElement(icons[name] || House, { width: size, height: size, 'stroke-width': 1.65 }); }
 function button(label, name, action, cls = '') {
   const b = el('button', cls); b.type = 'button'; b.setAttribute('aria-label', label);
@@ -24,7 +24,7 @@ const modes = { cool: 'Cooling', heat: 'Heating', auto: 'Auto', dry: 'Dry', fan:
 let config, bundle, world, resizeObserver, deviceKind = 'lights', room = 'all', online = false, busy = false, orbiting = false;
 let store = { state: { lights: {}, acs: {}, scene: null }, listeners: new Set(), on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); } };
 let lightNodes = new Map(), acNodes = new Map(), sceneNodes = new Map();
-let lightRowDetach = [], cameraZoom = 1, cameraBar = null, zoomInBtn = null, zoomOutBtn = null;
+let lightRowDetach = [], cameraZoom = 1;
 let toastTimer, reportedOperation;
 const appVersion = () => bundle?.appVersion || (typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '');
 // Small TV chips (2 GB, 4 cores) draw the 3D view at a lower internal resolution; the UI stays sharp.
@@ -50,14 +50,11 @@ async function command(action) {
 }
 function roomName(id) { return config.rooms.find(r => r.id === id)?.name || ''; }
 function setCameraZoom(next, applyToWorld = true) {
-  const [min, max] = TV_RENDERER_OPTIONS.zoomRange;
   const clamped = stepZoom(next, 0, TV_RENDERER_OPTIONS.zoomRange);
   if (clamped !== cameraZoom) {
     cameraZoom = clamped;
     if (applyToWorld) world?.setZoom?.(cameraZoom);
   }
-  if (zoomInBtn) zoomInBtn.disabled = cameraZoom <= min;
-  if (zoomOutBtn) zoomOutBtn.disabled = cameraZoom >= max;
 }
 function resetCameraView() { setCameraZoom(1, false); world?.resetView?.(); }
 function selectRoom(id) {
@@ -187,29 +184,9 @@ function render() {
   const status = el('p'); status.id = 'status';
   caption.append(title, summary, status);
   const canvas = el('canvas'); canvas.id = 'world'; canvas.setAttribute('aria-label', 'Interactive 3D home model');
-  const stageControls = el('div', 'stage-controls');
-  const orbit = button('Explore in 3D', 'Rotate3d', () => setOrbiting(!orbiting, true), 'orbit-button'); orbit.id = 'orbit'; orbit.setAttribute('aria-expanded', 'false');
-  cameraBar = el('div', 'camera-controls'); cameraBar.setAttribute('role', 'group'); cameraBar.setAttribute('aria-label', '3D camera controls'); cameraBar.hidden = true;
-  /** @type {[string, string, () => void][]} */
-  const camDefs = [
-    ['Rotate left', 'ChevronLeft', () => world?.orbit?.(-4, 0)],
-    ['Rotate right', 'ChevronRight', () => world?.orbit?.(4, 0)],
-    ['Tilt up', 'ChevronUp', () => world?.orbit?.(0, 3)],
-    ['Tilt down', 'ChevronDown', () => world?.orbit?.(0, -3)],
-    ['Zoom in', 'Plus', () => setCameraZoom(cameraZoom - 0.1)],
-    ['Zoom out', 'Minus', () => setCameraZoom(cameraZoom + 0.1)],
-    ['Reset view', 'RotateCcw', resetCameraView],
-  ];
-  const camButtons = camDefs.map(([label, name, action]) => {
-    const b = el('button', 'camera-control-button'); b.type = 'button';
-    b.setAttribute('aria-label', label); b.title = label; b.append(icon(name, 20)); b.onclick = action;
-    return b;
-  });
-  [, , , , zoomInBtn, zoomOutBtn] = camButtons;
-  cameraBar.append(...camButtons);
+  const orbit = button('Explore in 3D', 'Rotate3d', () => { orbiting = !orbiting; orbit.classList.toggle('active', orbiting); toast(orbiting ? 'Arrow keys rotate · +/- zoom · 0 reset · OK or Back to finish' : 'Remote navigation'); }, 'orbit-button'); orbit.id = 'orbit';
   orbiting = false; setCameraZoom(1, false);
-  stageControls.append(orbit, cameraBar);
-  stage.append(canvas, caption, stageControls);
+  stage.append(canvas, caption, orbit);
   const aside = el('aside', 'controls'); const heading = el('div', 'controls-heading'); const count = el('span'); count.id = 'device-count'; heading.append(el('h2', '', 'Devices'), count);
   const off = button('Lights off', 'Power', () => command({ kind: room === 'all' ? 'allLights' : 'room', ...(room === 'all' ? {} : { id: room }), on: false }), 'all-off'); off.id = 'all-off';
   const filters = el('div', 'device-filters');
@@ -242,16 +219,6 @@ matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => s
 document.addEventListener('visibilitychange', () => { world?.setRunning(!document.hidden); if (!document.hidden) syncAppearance(); });
 function tickClock() { if ($('#clock')) $('#clock').textContent = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); }
 setInterval(tickClock, 15000);
-function setOrbiting(next, announce = false) {
-  orbiting = Boolean(next);
-  const orbitBtn = /** @type {HTMLElement | null} */ ($('#orbit'));
-  const wasInControls = !orbiting && (cameraBar?.contains(document.activeElement) || !document.activeElement || document.activeElement === document.body);
-  orbitBtn?.classList.toggle('active', orbiting);
-  orbitBtn?.setAttribute('aria-expanded', String(orbiting));
-  if (cameraBar) cameraBar.hidden = !orbiting;
-  if (wasInControls) orbitBtn?.focus({ preventScroll: true });
-  if (announce) toast(orbiting ? 'Use arrow keys, +/-/0, or on-screen controls · Back to finish' : 'Remote navigation');
-}
 async function rebootHome() { modals.closeModal(); world?.dispose(); config = null; room = 'all'; await boot(); }
 const modals = createModalController({
   credentials, icon, button, roomName, appVersion, command, toast, rebootHome,
@@ -261,9 +228,8 @@ const modals = createModalController({
 attachNavigation({
   app, sceneNodes, selectRoom, closeModal: () => modals.closeModal(),
   get modal() { return modals.modal; }, get room() { return room; }, get deviceKind() { return deviceKind; },
-  get orbiting() { return orbiting; }, set orbiting(value) { setOrbiting(value); }, get world() { return world; },
+  get orbiting() { return orbiting; }, set orbiting(value) { orbiting = value; }, get world() { return world; },
   zoomIn: () => setCameraZoom(cameraZoom - 0.1), zoomOut: () => setCameraZoom(cameraZoom + 0.1), resetView: resetCameraView,
-  get cameraControlsEl() { return cameraBar; },
 });
 function showSetup(error) {
   app.replaceChildren();

@@ -27,7 +27,6 @@ export function stepZoom(current, delta, [min, max]) {
  * @property {() => void} [zoomIn]
  * @property {() => void} [zoomOut]
  * @property {() => void} [resetView]
- * @property {HTMLElement | null} [cameraControlsEl]
  * @property {() => void} closeModal
  * @property {(id: string) => void} selectRoom
  */
@@ -188,7 +187,7 @@ export function attachNavigation(state, options = {}) {
       } else if (event.key === '0') {
         event.preventDefault();
         state.resetView?.();
-      } else if (event.key === 'Enter' && !state.cameraControlsEl?.contains(doc.activeElement)) {
+      } else if (event.key === 'Enter') {
         event.preventDefault();
         back();
       }

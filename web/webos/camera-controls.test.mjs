@@ -17,7 +17,6 @@ test('stepZoom steps cleanly and clamps to TV_RENDERER_OPTIONS.zoomRange', () =>
 
 test('attachNavigation routes orbit, zoom, reset, and Enter/Escape keys while orbiting', () => {
   let onKeyDown;
-  const button = {};
   const doc = {
     activeElement: null,
     addEventListener: (_type, fn) => { onKeyDown = fn; },
@@ -36,7 +35,6 @@ test('attachNavigation routes orbit, zoom, reset, and Enter/Escape keys while or
     zoomIn: () => calls.push(['zoomIn']),
     zoomOut: () => calls.push(['zoomOut']),
     resetView: () => calls.push(['resetView']),
-    cameraControlsEl: /** @type {any} */ ({ contains: node => node === button }),
     closeModal() {},
     selectRoom() {},
   };
@@ -51,12 +49,6 @@ test('attachNavigation routes orbit, zoom, reset, and Enter/Escape keys while or
   for (const key of ['ArrowLeft', 'ArrowUp', '+', '=', '-', '_', '0']) assert.equal(press(key), true);
   assert.deepEqual(calls, [['orbit', -4, 0], ['orbit', 0, 3], ['zoomIn'], ['zoomIn'], ['zoomOut'], ['zoomOut'], ['resetView']]);
 
-  // Enter on a focused camera button is not intercepted; Enter elsewhere exits orbiting.
-  doc.activeElement = button;
-  assert.equal(press('Enter'), false);
-  assert.equal(state.orbiting, true);
-
-  doc.activeElement = null;
   assert.equal(press('Enter'), true);
   assert.equal(state.orbiting, false);
 
