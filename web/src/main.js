@@ -249,12 +249,12 @@ function tickClock() { if ($('#clock')) $('#clock').textContent = new Date().toL
 setInterval(tickClock, 15000);
 async function rebootHome() { modals.closeModal(); disposeWorld(); config = null; room = 'all'; await boot(); }
 const modals = createModalController({
-  credentials, icon, button, roomName, appVersion, command, toast, rebootHome,
+  app, credentials, icon, button, roomName, appVersion, command, toast, rebootHome,
   getLightState: id => store.state.lights[id], getAppearanceMode: () => appearanceMode,
   onAppearanceChange(nextMode) { appearanceMode = setAppearanceMode(nextMode); syncAppearance(); },
 });
 attachNavigation({
-  app, sceneNodes, selectRoom, closeModal: () => modals.closeModal(),
+  app, sceneNodes, selectRoom, closeModal: () => modals.closeModal(), handleBack: () => modals.handleBack(),
   get modal() { return modals.modal; }, get room() { return room; }, get deviceKind() { return deviceKind; },
   get orbiting() { return orbiting; }, set orbiting(value) { orbiting = value; }, get world() { return world; },
 });

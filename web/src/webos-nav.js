@@ -13,6 +13,7 @@ import { isBackKey } from './webos-ui.js';
  * @property {boolean} orbiting
  * @property {{ orbit: (dx: number, dy: number) => void } | null | undefined} world
  * @property {() => void} closeModal
+ * @property {() => boolean} [handleBack]
  * @property {(id: string) => void} selectRoom
  */
 
@@ -126,7 +127,9 @@ export function attachNavigation(state, options = {}) {
   }
 
   function back() {
-    if (state.modal) {
+    if (state.handleBack) {
+      if (state.handleBack()) return true;
+    } else if (state.modal) {
       state.closeModal();
       return true;
     }
