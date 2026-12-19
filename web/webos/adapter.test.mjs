@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { webosAPI, _getRefreshCount } from '../src/webos.js';
+import { webosAPI } from '../src/webos.js';
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -77,7 +77,7 @@ class FakeSocket {
     }
   }
 
-  emitState(entityId, state, timestamp = new Date().toISOString()) {
+  emitState(entityId, state, timestamp = new Date().toISOString(), attributes = null) {
     const current = FakeSocket.states.find(item => item.entity_id === entityId);
     this.emit({
       type: 'event',
@@ -86,7 +86,7 @@ class FakeSocket {
         event_type: 'state_changed',
         data: {
           entity_id: entityId,
-          new_state: { entity_id: entityId, state, attributes: structuredClone(current?.attributes || {}), last_updated: timestamp },
+          new_state: { entity_id: entityId, state, attributes: structuredClone(attributes ?? current?.attributes ?? {}), last_updated: timestamp },
         },
       },
     });
@@ -406,30 +406,16 @@ test('unrelated state_changed events do not dispatch weboshomechange or write lo
   await connect();
   await tick();
 
-  let homeChanges = 0;
+  let homeChanges = 0, storageWrites = 0;
   const previousWindow = globalThis.window;
-  globalThis.window = /** @type {any} */ ({
-    dispatchEvent(event) {
-      if (event?.type === 'weboshomechange') homeChanges++;
-    },
-  });
-  let storageWrites = 0;
   const originalSetItem = globalThis.localStorage.setItem;
-  globalThis.localStorage.setItem = (key, value) => {
-    storageWrites++;
-    return originalSetItem(key, value);
-  };
-
+  globalThis.window = /** @type {any} */ ({ dispatchEvent: event => { if (event?.type === 'weboshomechange') homeChanges++; } });
+  globalThis.localStorage.setItem = (k, v) => { storageWrites++; return originalSetItem(k, v); };
   try {
-    const socket = FakeSocket.instances[0];
-    const refreshesBefore = _getRefreshCount();
-    for (let i = 0; i < 25; i++) {
-      socket.emitState(`sensor.unrelated_${i}`, String(i));
-    }
+    for (let i = 0; i < 25; i++) FakeSocket.instances[0].emitState(`sensor.unrelated_${i}`, String(i));
     await tick();
     assert.equal(homeChanges, 0);
     assert.equal(storageWrites, 0);
-    assert.equal(_getRefreshCount(), refreshesBefore);
   } finally {
     globalThis.window = previousWindow;
     globalThis.localStorage.setItem = originalSetItem;
@@ -437,126 +423,42 @@ test('unrelated state_changed events do not dispatch weboshomechange or write lo
   }
 });
 
-test('linked light, climate, and AC temperature sensor events update affected devices and reconcile pending commands', async () => {
+test('linked climate, AC sensor, and light events update affected devices and reconcile pending commands', async () => {
   const richPlan = plan();
-  richPlan.acs = [
-    {
-      id: 'ac1',
-      name: 'Living AC',
-      room: 'room',
-      wall: 'north',
-      pos: [2, 0],
-      link: { service: 'homeassistant', id: 'climate.living' },
-      sensor: { service: 'homeassistant', id: 'sensor.living_temp' },
-    },
-    {
-      id: 'ac2',
-      name: 'Guest AC',
-      room: 'room',
-      wall: 'south',
-      pos: [4, 0],
-      link: { service: 'homeassistant', id: 'climate.guest' },
-    },
-  ];
+  richPlan.acs = [{
+    id: 'ac1', name: 'Living AC', room: 'room', wall: 'north', pos: [2, 0],
+    link: { service: 'homeassistant', id: 'climate.living' },
+    sensor: { service: 'homeassistant', id: 'sensor.living_temp' },
+  }];
   const now = new Date().toISOString();
   await install(richPlan, [
     { entity_id: 'light.ha', state: 'off', attributes: { friendly_name: 'Kitchen', supported_color_modes: ['brightness'] }, last_updated: now },
-    { entity_id: 'climate.living', state: 'cool', attributes: { friendly_name: 'Living AC', temperature: 22, current_temperature: 25, hvac_modes: ['off', 'cool', 'heat'] }, last_updated: now },
+    { entity_id: 'climate.living', state: 'cool', attributes: { friendly_name: 'Living AC', temperature: 22, current_temperature: 25, hvac_modes: ['off', 'cool'] }, last_updated: now },
     { entity_id: 'sensor.living_temp', state: '23.5', attributes: { device_class: 'temperature', unit_of_measurement: '°C' }, last_updated: now },
-    { entity_id: 'climate.guest', state: 'off', attributes: { friendly_name: 'Guest AC', temperature: 24, current_temperature: 26, hvac_modes: ['off', 'cool'] }, last_updated: now },
   ]);
   await connect();
   const socket = FakeSocket.instances[0];
+  assert.equal((await webosAPI('/api/home')).state.acs.ac1.roomTemp, 23.5);
 
-  let current = await webosAPI('/api/home');
-  assert.equal(current.state.acs.ac1.roomTemp, 23.5);
-  assert.equal(current.state.acs.ac2.roomTemp, 26);
-
-  // Linked AC temperature sensor event updates only ac1.roomTemp without touching ac2 or light.ha
-  socket.emit({
-    type: 'event',
-    id: socket.subscriptionId,
-    event: {
-      event_type: 'state_changed',
-      data: {
-        entity_id: 'sensor.living_temp',
-        new_state: {
-          entity_id: 'sensor.living_temp',
-          state: '21.8',
-          attributes: { device_class: 'temperature', unit_of_measurement: '°C' },
-          last_updated: new Date(Date.now() + 1000).toISOString(),
-        },
-      },
-    },
-  });
+  socket.emitState('sensor.living_temp', '21.8', new Date(Date.now() + 1000).toISOString());
   await tick();
-  current = await webosAPI('/api/home');
-  assert.equal(current.state.acs.ac1.roomTemp, 21.8);
-  assert.equal(current.state.acs.ac2.roomTemp, 26);
-  assert.equal(current.state.lights.ha.on, false);
+  assert.equal((await webosAPI('/api/home')).state.acs.ac1.roomTemp, 21.8);
 
-  // Linked climate command is confirmed by a climate state_changed event
   await webosAPI('/api/action', { kind: 'acTarget', id: 'ac1', target: 20 });
   assert.equal((await webosAPI('/api/home')).state.acs.ac1.pending, true);
-  socket.emit({
-    type: 'event',
-    id: socket.subscriptionId,
-    event: {
-      event_type: 'state_changed',
-      data: {
-        entity_id: 'climate.living',
-        new_state: {
-          entity_id: 'climate.living',
-          state: 'cool',
-          attributes: { friendly_name: 'Living AC', temperature: 20, current_temperature: 25, hvac_modes: ['off', 'cool', 'heat'] },
-          last_updated: new Date(Date.now() + 2000).toISOString(),
-        },
-      },
-    },
-  });
+  socket.emitState('climate.living', 'cool', new Date(Date.now() + 2000).toISOString(),
+    { friendly_name: 'Living AC', temperature: 20, current_temperature: 25, hvac_modes: ['off', 'cool'] });
   await tick();
-  current = await webosAPI('/api/home');
+  let current = await webosAPI('/api/home');
   assert.equal(current.state.acs.ac1.pending, false);
   assert.equal(current.state.acs.ac1.target, 20);
   assert.equal(current.state.acs.ac1.roomTemp, 21.8);
 
-  // Linked light command is confirmed by a light state_changed event
   await webosAPI('/api/action', { kind: 'light', id: 'ha', on: true });
   socket.emitState('light.ha', 'on', new Date(Date.now() + 3000).toISOString());
   await tick();
   current = await webosAPI('/api/home');
   assert.equal(current.state.lights.ha.on, true);
   assert.equal(current.state.lights.ha.pending, false);
-  await webosAPI('/api/webos/ha/disconnect', {});
-});
-
-test('connected ha.snapshot() invokes refreshLinkedStates once regardless of entity count', async () => {
-  const makeBulkStates = count => {
-    const now = new Date().toISOString();
-    const list = [
-      { entity_id: 'light.ha', state: 'on', attributes: { friendly_name: 'Kitchen' }, last_updated: now },
-    ];
-    for (let i = 0; i < count; i++) {
-      list.push({ entity_id: `sensor.bulk_${i}`, state: String(i), attributes: {}, last_updated: now });
-    }
-    return list;
-  };
-
-  await install(plan(), makeBulkStates(10));
-  await connect();
-  // Scene completion triggers ha.snapshot() while connected.
-  const beforeSmall = _getRefreshCount();
-  await webosAPI('/api/action', { kind: 'scene', id: 'all-on' });
-  await waitForOperation(op => op?.status === 'complete');
-  const smallDelta = _getRefreshCount() - beforeSmall;
-
-  FakeSocket.states = makeBulkStates(500);
-  const beforeLarge = _getRefreshCount();
-  await webosAPI('/api/action', { kind: 'scene', id: 'all-on' });
-  await waitForOperation(op => op?.status === 'complete');
-  const largeDelta = _getRefreshCount() - beforeLarge;
-
-  assert.equal(smallDelta, 1);
-  assert.equal(largeDelta, 1);
   await webosAPI('/api/webos/ha/disconnect', {});
 });

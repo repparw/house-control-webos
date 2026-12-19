@@ -58,13 +58,6 @@ export class HAConnection {
     this.requestTimeout = Number.isFinite(options.requestTimeout) ? options.requestTimeout : REQUEST_TIMEOUT;
   }
 
-  /**
-   * @param {string} address
-   * @param {string} token
-   * @param {(state: any) => void} onState
-   * @param {() => void} [onDisconnect]
-   * @param {((states: Map<string, any>) => void) | { onSnapshot?: (states: Map<string, any>) => void } | null} [onSnapshot]
-   */
   async connect(address, token, onState, onDisconnect = () => {}, onSnapshot = null) {
     const url = haURL(address);
     if (typeof token !== 'string' || !/^[A-Za-z0-9._-]{20,2048}$/.test(token.trim()))
@@ -72,11 +65,7 @@ export class HAConnection {
     this.close();
     this.onState = onState;
     this.onDisconnect = onDisconnect;
-    this.onSnapshot = typeof onSnapshot === 'function'
-      ? onSnapshot
-      : typeof onSnapshot?.onSnapshot === 'function'
-        ? onSnapshot.onSnapshot
-        : null;
+    this.onSnapshot = typeof onSnapshot === 'function' ? onSnapshot : null;
     this.nextId = 0;
     this.connected = false;
     this.stateTimes.clear();

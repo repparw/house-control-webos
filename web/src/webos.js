@@ -1,9 +1,5 @@
 import { normalize, linkOf } from '@house-control/visuals';
-import { HAConnection, haReading, haCalls, haStateTime } from './webos-ha.js';
-import {
-  validHAEntity, deviceLabel as labelOfDevice, deviceError as errorOfDevice,
-  buildPlanIndex, projectDeviceState, updateConnectionStale,
-} from './webos-plan.js';
+import { HAConnection, haReading, haCalls, haLightCapabilities, haStateTime, isHAControlEntity } from './webos-ha.js';
 
 const PLAN_KEY = 'house-control:webos:demo:v1';
 const STATE_KEY = 'house-control:webos:state:v1';
@@ -12,7 +8,9 @@ const LIGHT_STATE_KEYS = ['on', 'brightness', 'temp', 'color', 'capabilities'];
 const AC_STATE_KEYS = ['on', 'target', 'mode', 'fan', 'roomTemp'];
 
 let home = null;
-let homeIndex = null;
+let homeConfig = null;
+/** @type {Map<string, Array<{ section: 'lights' | 'acs', device: any, control: boolean }>>} */
+let entityLinks = new Map();
 let ha = null;
 let haAddress = '';
 let haCredentials = null;
@@ -21,15 +19,10 @@ let reconnectTimer = null;
 let reconnectAttempt = 0;
 let foreground = true;
 let operationCounter = 0;
-let refreshCount = 0;
 const haStates = new Map();
 const pendingCommands = new Map();
 const supersededCommands = new Map();
 const operations = new Map();
-
-export function _getRefreshCount() {
-  return refreshCount;
-}
 
 export class WebOSError extends Error {
   constructor(message, code = 'ADAPTER_ERROR', details = null) {
@@ -61,12 +54,23 @@ function copyStateFields(target, source, keys) {
   }
 }
 
+function validHAEntity(section, entityId) {
+  if (!isHAControlEntity(entityId)) return false;
+  const domain = entityId.split('.')[0];
+  return section === 'lights' ? ['light', 'switch'].includes(domain) : domain === 'climate';
+}
+
 function deviceLabel(section, device) {
-  return labelOfDevice(home, section, device);
+  return String(home?.state?.[section]?.[device.id]?.displayName || '').trim() || device.name;
 }
 
 function deviceError(section, device, link) {
-  return errorOfDevice(home, section, device, link);
+  if (!link) return null;
+  const name = deviceLabel(section, device);
+  if (link.service !== 'homeassistant')
+    return `${name} uses an unsupported provider: ${link.service}.`;
+  if (!validHAEntity(section, link.id)) return `${name} has an invalid Home Assistant entity: ${link.id}.`;
+  return null;
 }
 
 function initialDeviceState(section, device) {
@@ -97,9 +101,29 @@ function compatibleDevice(oldDevice) {
   return Boolean(oldDevice);
 }
 
+function carryDeviceState(targetState, config, previousState, oldConfig) {
+  for (const [section, devices] of [['lights', oldConfig.lights], ['acs', oldConfig.acs]]) {
+    const oldById = new Map(devices.map(d => [d.id, d]));
+    for (const device of config[section]) {
+      const oldDevice = oldById.get(device.id);
+      if (!compatibleDevice(oldDevice)) continue;
+      const oldState = previousState?.[section]?.[device.id];
+      const oldLink = linkOf(oldDevice);
+      const newLink = linkOf(device);
+      const keys = section === 'lights' ? LIGHT_STATE_KEYS : AC_STATE_KEYS;
+      if (!newLink && !oldLink) copyStateFields(targetState[section][device.id], oldState, keys);
+      else if (oldState && newLink?.service === 'homeassistant' && oldLink?.service === 'homeassistant' && oldLink.id === newLink.id) {
+        const state = targetState[section][device.id];
+        copyStateFields(state, oldState, keys);
+        state.displayName = oldState.displayName;
+        state.known = state.stale = oldState.known === true;
+      }
+    }
+  }
+}
+
 function makeHome(plan, options = {}) {
-  const index = buildPlanIndex(plan);
-  const { config } = index;
+  const config = normalize(plan);
   const mode = options.mode || 'standalone';
   const next = {
     mode, revision: crypto.randomUUID(), appVersion: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : null, plan: structuredClone(plan),
@@ -121,33 +145,26 @@ function makeHome(plan, options = {}) {
     operation: null,
   };
   if (options.previous) {
-    const oldConfig = options.previousConfig || normalize(options.previous.plan);
-    for (const [section, devices] of [['lights', oldConfig.lights], ['acs', oldConfig.acs]]) {
-      const oldById = new Map(devices.map(d => [d.id, d]));
-      for (const device of config[section]) {
-        const oldDevice = oldById.get(device.id);
-        if (!compatibleDevice(oldDevice)) continue;
-        const oldState = options.previous.state?.[section]?.[device.id];
-        const oldLink = linkOf(oldDevice);
-        const newLink = linkOf(device);
-        // Local-only state survives only when the device stayed simulated and compatible.
-        if (!newLink && !oldLink) copyStateFields(next.state[section][device.id], oldState, section === 'lights' ? LIGHT_STATE_KEYS : AC_STATE_KEYS);
-        // A linked display value may be retained as last-known presentation, never as authority.
-        if (oldState && newLink?.service === 'homeassistant' && oldLink?.service === 'homeassistant' && oldLink.id === newLink.id) {
-          copyStateFields(next.state[section][device.id], oldState, section === 'lights' ? LIGHT_STATE_KEYS : AC_STATE_KEYS);
-          const state = next.state[section][device.id];
-          state.displayName = oldState.displayName;
-          state.known = state.stale = oldState.known === true;
-        }
-      }
-    }
+    const oldConfig = options.previous === home && homeConfig ? homeConfig : normalize(options.previous.plan);
+    carryDeviceState(next.state, config, options.previous.state, oldConfig);
   }
-  return { home: next, index };
+  return next;
 }
 
-function setCurrentHome(built) {
-  home = built ? built.home : null;
-  homeIndex = built ? built.index : null;
+function setHome(next) {
+  home = next;
+  homeConfig = next ? normalize(next.plan) : null;
+  entityLinks = new Map();
+  if (!homeConfig) return;
+  const add = (id, entry) => (entityLinks.get(id) ?? entityLinks.set(id, []).get(id)).push(entry);
+  for (const [section, devices] of /** @type {const} */ ([['lights', homeConfig.lights], ['acs', homeConfig.acs]])) {
+    for (const device of devices) {
+      const link = linkOf(device);
+      if (link?.service === 'homeassistant' && link.id) add(link.id, { section, device, control: true });
+      if (section === 'acs' && device.sensor?.service === 'homeassistant' && device.sensor.id)
+        add(device.sensor.id, { section: 'acs', device, control: false });
+    }
+  }
 }
 
 function readCachedState() {
@@ -162,24 +179,7 @@ function restoreCachedState() {
   if (!cached || fingerprint(cached.plan) !== fingerprint(home.plan)) return;
   let oldConfig;
   try { oldConfig = normalize(cached.plan); } catch { return; }
-  for (const [section, devices] of [['lights', oldConfig.lights], ['acs', oldConfig.acs]]) {
-    const oldById = new Map(devices.map(d => [d.id, d]));
-    for (const device of homeIndex.config[section]) {
-      const oldDevice = oldById.get(device.id);
-      if (!compatibleDevice(oldDevice)) continue;
-      const oldState = cached.state?.[section]?.[device.id];
-      const oldLink = linkOf(oldDevice);
-      const newLink = linkOf(device);
-      if (!newLink && !oldLink) {
-        copyStateFields(home.state[section][device.id], oldState, section === 'lights' ? LIGHT_STATE_KEYS : AC_STATE_KEYS);
-      } else if (oldState && newLink?.service === 'homeassistant' && oldLink?.service === 'homeassistant' && oldLink.id === newLink.id) {
-        copyStateFields(home.state[section][device.id], oldState, section === 'lights' ? LIGHT_STATE_KEYS : AC_STATE_KEYS);
-        const state = home.state[section][device.id];
-        state.displayName = oldState.displayName;
-        state.known = state.stale = oldState.known === true;
-      }
-    }
-  }
+  carryDeviceState(home.state, homeConfig, cached.state, oldConfig);
 }
 
 let saveScheduled = false;
@@ -205,14 +205,14 @@ async function loadHome() {
   let saved = null;
   try { saved = JSON.parse(storage()?.getItem(PLAN_KEY) || 'null'); } catch { saved = null; }
   if (saved) {
-    setCurrentHome(makeHome(saved, { mode: 'standalone' }));
+    setHome(makeHome(saved, { mode: 'standalone' }));
     restoreCachedState();
     refreshLinkedStates(false);
     return;
   }
   const response = await fetch('./plans/demo-loft.json');
   if (!response.ok) throw new Error('The bundled demo plan could not be loaded.');
-  setCurrentHome(makeHome(await response.json(), { mode: 'demo' }));
+  setHome(makeHome(await response.json(), { mode: 'demo' }));
 }
 
 function currentReading(section, device) {
@@ -221,42 +221,74 @@ function currentReading(section, device) {
   return haReading(haStates.get(link.id));
 }
 
-function refreshLinkedStates(applyAuthority = ha?.connected === true) {
-  if (!home || !homeIndex) return;
-  refreshCount++;
-  const { config } = homeIndex;
-  const connected = ha?.connected === true;
-  for (const [section, devices] of /** @type {const} */ ([['lights', config.lights], ['acs', config.acs]])) {
-    for (const device of devices) {
-      projectDeviceState(home, section, device, haStates, pendingCommands, connected, applyAuthority);
-    }
+function updateConnectionStale() {
+  if (home?.connection)
+    home.connection.stale = Object.values(home.state.lights).some(s => s.stale) || Object.values(home.state.acs).some(s => s.stale);
+}
+
+function refreshDeviceState(section, device, applyAuthority) {
+  const link = linkOf(device);
+  const state = home.state[section][device.id];
+  const syncSensor = () => {
+    if (!applyAuthority || section !== 'acs' || device.sensor?.service !== 'homeassistant') return;
+    const value = haReading(haStates.get(device.sensor.id))?.temperature;
+    if (Number.isFinite(value)) state.roomTemp = value;
+  };
+  if (!link) {
+    Object.assign(state, { online: true, known: true, simulated: true, stale: false, pending: false, controlEnabled: true, status: 'simulated' });
+    syncSensor();
+    return;
   }
-  updateConnectionStale(home);
+  const entity = haStates.get(link.id);
+  if (applyAuthority && entity) {
+    const name = entity.attributes?.friendly_name;
+    state.displayName = typeof name === 'string' ? name.trim() || null : null;
+    if (section === 'lights') state.capabilities = haLightCapabilities(entity);
+  }
+  if (link.service !== 'homeassistant' || !validHAEntity(section, link.id)) {
+    const unsupported = link.service !== 'homeassistant';
+    Object.assign(state, {
+      online: false, known: false, simulated: false, stale: false, pending: false, controlEnabled: false,
+      status: unsupported ? 'unsupported' : 'invalid',
+      error: deviceError(section, device, link),
+      errorCode: unsupported ? 'UNSUPPORTED_PROVIDER' : 'INVALID_ENTITY',
+    });
+    return;
+  }
+  const reading = haReading(entity);
+  const part = reading?.[section === 'lights' ? 'light' : 'ac'];
+  if (applyAuthority && reading?.online && part) Object.assign(state, part, { known: true });
+  syncSensor();
+  if (ha?.connected) {
+    Object.assign(state, { online: reading?.online === true, stale: false, status: reading?.online ? 'live' : 'unavailable', controlEnabled: reading?.online === true });
+  } else {
+    const stale = state.known === true;
+    Object.assign(state, { online: false, stale, status: stale ? 'stale' : 'disconnected', controlEnabled: false });
+  }
+  const pending = pendingCommands.get(`${section}:${device.id}`);
+  if (pending) Object.assign(state, pending.patch, { pending: true });
+  else state.pending = false;
+}
+
+function refreshLinkedStates(applyAuthority = ha?.connected === true) {
+  if (!home || !homeConfig) return;
+  for (const [section, devices] of /** @type {const} */ ([['lights', homeConfig.lights], ['acs', homeConfig.acs]])) {
+    for (const device of devices) refreshDeviceState(section, device, applyAuthority);
+  }
+  updateConnectionStale();
 }
 
 function setHAState(state) {
   if (!state?.entity_id) return;
   haStates.set(state.entity_id, state);
-  if (!ha?.connected || !home || !homeIndex) return; // The initial snapshot is applied once after authentication.
-  const matchedControls = homeIndex.controlLinks.get(state.entity_id);
-  const matchedSensors = homeIndex.sensorLinks.get(state.entity_id);
-  if (!matchedControls && !matchedSensors) return;
-  if (matchedControls) {
-    for (const { section, device } of matchedControls) {
-      projectDeviceState(home, section, device, haStates, pendingCommands, true, true);
-    }
+  if (!ha?.connected || !home) return; // The initial snapshot is applied once after authentication.
+  const targets = entityLinks.get(state.entity_id);
+  if (!targets) return;
+  for (const { section, device, control } of targets) {
+    refreshDeviceState(section, device, true);
+    if (control) reconcilePending(`${section}:${device.id}`, state);
   }
-  if (matchedSensors) {
-    for (const device of matchedSensors) {
-      projectDeviceState(home, 'acs', device, haStates, pendingCommands, true, true);
-    }
-  }
-  if (matchedControls) {
-    for (const { section, device } of matchedControls) {
-      reconcilePending(`${section}:${device.id}`, state);
-    }
-  }
-  updateConnectionStale(home);
+  updateConnectionStale();
   saveCachedState();
 }
 
@@ -266,11 +298,9 @@ function setHASnapshot(states) {
   }
   if (!ha?.connected || !home) return;
   refreshLinkedStates(true);
-  if (pendingCommands.size) {
-    for (const pending of [...pendingCommands.values()]) {
-      const entity = pending.entityId ? states.get(pending.entityId) : null;
-      if (entity) reconcilePending(pending.key, entity);
-    }
+  for (const pending of [...pendingCommands.values()]) {
+    const entity = pending.entityId ? states.get(pending.entityId) : null;
+    if (entity) reconcilePending(pending.key, entity);
   }
   saveCachedState();
 }
@@ -302,7 +332,6 @@ function setConnectionStatus(state, label, error = null) {
     }
   }
   refreshLinkedStates(state === 'connected');
-  updateConnectionStale(home);
   saveCachedState();
 }
 
@@ -801,7 +830,7 @@ function runBatch(operation, items, options = {}) {
 
 function demoAction(body) {
   body ||= {};
-  const s = home.state, config = homeIndex.config;
+  const s = home.state, config = homeConfig;
   if (body.kind === 'scene') {
     const scene = config.scenes.find(d => d.id === body.id);
     if (!scene) throw new WebOSError('Unknown scene.', 'UNKNOWN_SCENE');
@@ -828,7 +857,7 @@ function demoAction(body) {
 
 function liveAction(body) {
   body ||= {};
-  const config = homeIndex.config;
+  const config = homeConfig;
   const light = id => config.lights.find(d => d.id === id);
   const ac = id => config.acs.find(d => d.id === id);
   /** @type {{ section: 'lights' | 'acs', device: any, patch: Record<string, any>, refreshOnFailure?: boolean }[]} */
@@ -876,7 +905,7 @@ function liveAction(body) {
 
 function planPreview(raw) {
   const config = normalize(raw);
-  const oldConfig = homeIndex ? homeIndex.config : null;
+  const oldConfig = homeConfig;
   const changes = {};
   for (const section of ['lights', 'acs']) {
     const old = new Map((oldConfig?.[section] || []).map(d => [d.id, d]));
@@ -901,12 +930,12 @@ async function importPlan(raw, confirmed) {
   catch (error) { throw new WebOSError(error.message, 'PLAN_INVALID'); }
   if (!confirmed) throw new WebOSError('Confirm replacing the current floor plan.', 'PLAN_CONFIRMATION_REQUIRED', preview);
   let next;
-  try { next = makeHome(raw, { mode: 'standalone', previous: home, previousConfig: homeIndex?.config }); }
+  try { next = makeHome(raw, { mode: 'standalone', previous: home }); }
   catch (error) { throw new WebOSError(error.message, 'PLAN_INVALID'); }
   try { storage()?.setItem(PLAN_KEY, JSON.stringify(raw)); }
   catch { throw new WebOSError('The new floor plan could not be saved. The current plan was not changed.', 'PLAN_STORAGE_FAILED'); }
   failAllPending('Floor plan was replaced.');
-  setCurrentHome(next);
+  setHome(next);
   if (ha?.connected) setConnectionStatus('connected', 'Home Assistant connected');
   else if (foreground && haCredentials) setConnectionStatus('offline', 'Home Assistant offline. Retrying connection.');
   else if (!foreground && haCredentials) setConnectionStatus('paused', 'House Control is in the background. Home Assistant is disconnected.');
@@ -961,7 +990,7 @@ export async function webosAPI(path, body) {
   if (path === '/api/demo') {
     disconnectHA();
     try { storage()?.removeItem(PLAN_KEY); storage()?.removeItem(STATE_KEY); } catch { /* Ignore storage cleanup failures. */ }
-    setCurrentHome(null); await loadHome();
+    setHome(null); await loadHome();
     return { ok: true };
   }
   if (path === '/api/action') return liveAction(body);
