@@ -679,3 +679,32 @@ test('sync accepts an explicit state and the Back button closes the modal', () =
   ui.panel.querySelector('[aria-label="Back"]').dispatchEvent({ type: 'click' });
   assert.equal(ui.closed, 1);
 });
+
+test('light readouts expose polite status semantics and skip unchanged DOM writes', () => {
+  const state = {
+    on: true, brightness: 0.6, temp: 3500, controlEnabled: true,
+    capabilities: { brightness: true, temp: true, color: false, minTemp: 2500, maxTemp: 4500 },
+  };
+  const ui = buildPanel(state);
+  const readouts = ui.panel.querySelectorAll('.light-readout');
+  assert.equal(readouts.length, 2);
+
+  let writes = 0;
+  const desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(readouts[0]), 'textContent');
+  for (const el of readouts) {
+    assert.deepEqual([el.getAttribute('role'), el.getAttribute('aria-live'), el.getAttribute('aria-atomic')], ['status', 'polite', 'true']);
+    Object.defineProperty(el, 'textContent', {
+      get() { return desc.get.call(this); },
+      set(v) { writes += 1; desc.set.call(this, v); },
+    });
+  }
+
+  ui.sync();
+  assert.equal(writes, 0);
+  state.brightness = 0.8;
+  state.temp = 4000;
+  ui.sync();
+  assert.equal(writes, 2);
+  ui.sync();
+  assert.equal(writes, 2);
+});
