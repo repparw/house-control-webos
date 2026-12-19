@@ -7,8 +7,142 @@ import { ABOUT, SUPPORT_INTRO, SUPPORT_LINKS } from './support.js';
 import { createLightControlsPanel } from './webos-light-modal.js';
 import { createHASetupForm } from './webos-setup.js';
 import { createAppearanceSelector } from './webos-theme.js';
-import { createModalController as createModalHost } from './webos-modal.js';
-import { el } from './webos-ui.js';
+import { el, getFocusableElements } from './webos-ui.js';
+
+/**
+ * Minimal modal host: marks #app inert, traps Tab/Shift+Tab inside the dialog,
+ * wires ARIA dialog attributes, supports in-place panel swaps, and restores focus.
+ *
+ * @param {{ app: HTMLElement | null, document?: Document }} options
+ */
+export function createModalHost({ app, document: doc = globalThis.document }) {
+  /** @type {HTMLElement | null} */
+  let backdrop = null;
+  /** @type {HTMLElement | null} */
+  let activePanel = null;
+  /** @type {any} */
+  let savedTrigger = null;
+  /** @type {() => boolean} */
+  let canDismiss = () => true;
+  /** @type {(() => void) | null} */
+  let onBack = null;
+  /** @type {(() => void) | null} */
+  let onClose = null;
+  let titleId = 0;
+
+  /** @param {boolean} inert */
+  function setAppInert(inert) {
+    if (!app) return;
+    app.inert = inert;
+    if (inert) app.setAttribute('aria-hidden', 'true');
+    else app.removeAttribute('aria-hidden');
+  }
+
+  /** @param {KeyboardEvent} event */
+  function onKeyDown(event) {
+    if (!backdrop || event.key !== 'Tab') return;
+    event.preventDefault();
+    const list = getFocusableElements(backdrop, doc);
+    if (!list.length) {
+      const fallback = activePanel || backdrop;
+      if (fallback.getAttribute?.('tabindex') === null) fallback.tabIndex = -1;
+      fallback.focus();
+      return;
+    }
+    const index = list.indexOf(/** @type {HTMLElement} */ (doc.activeElement));
+    const next = index === -1
+      ? (event.shiftKey ? list[list.length - 1] : list[0])
+      : list[(index + (event.shiftKey ? -1 : 1) + list.length) % list.length];
+    next.focus();
+  }
+
+  /**
+   * @param {{
+   *   panel: HTMLElement,
+   *   backdropClass?: string,
+   *   describedBy?: string,
+   *   initialFocus?: HTMLElement | (() => HTMLElement | null) | null,
+   *   trigger?: Element | null,
+   *   canDismiss?: () => boolean,
+   *   onBack?: () => void,
+   *   onClose?: () => void,
+   * }} options
+   */
+  function open({ panel, backdropClass = '', describedBy = '', initialFocus = null, trigger, canDismiss: guard, onBack: backHandler, onClose: closeHandler }) {
+    if (!backdrop) {
+      const active = trigger !== undefined ? trigger : doc.activeElement;
+      savedTrigger = active && app?.contains(active) ? active : null;
+      backdrop = doc.createElement('div');
+      backdrop.setAttribute('role', 'dialog');
+      backdrop.setAttribute('aria-modal', 'true');
+      setAppInert(true);
+      doc.body.append(backdrop);
+      doc.addEventListener('keydown', onKeyDown, true);
+    } else {
+      const prevClose = onClose;
+      onClose = null;
+      prevClose?.();
+    }
+
+    backdrop.className = backdropClass ? `modal-backdrop ${backdropClass}` : 'modal-backdrop';
+    activePanel = panel;
+    canDismiss = guard || (() => true);
+    onBack = backHandler || null;
+    onClose = closeHandler || null;
+    backdrop.replaceChildren(panel);
+
+    const heading = panel.querySelector('h1,h2,h3');
+    if (heading) {
+      if (!heading.id) heading.id = `webos-modal-title-${++titleId}`;
+      backdrop.setAttribute('aria-labelledby', heading.id);
+    } else {
+      backdrop.removeAttribute('aria-labelledby');
+    }
+    if (describedBy) backdrop.setAttribute('aria-describedby', describedBy);
+    else backdrop.removeAttribute('aria-describedby');
+
+    const requested = typeof initialFocus === 'function' ? initialFocus() : initialFocus;
+    const focusTarget = (requested && !/** @type {any} */ (requested).disabled && !requested.hidden)
+      ? requested
+      : getFocusableElements(backdrop, doc)[0] || panel;
+    if (focusTarget === panel && panel.getAttribute?.('tabindex') === null) panel.tabIndex = -1;
+    focusTarget.focus();
+    return backdrop;
+  }
+
+  function close() {
+    if (!backdrop) return;
+    const container = backdrop;
+    const trigger = savedTrigger;
+    const closeHook = onClose;
+    backdrop = activePanel = savedTrigger = onBack = onClose = null;
+    canDismiss = () => true;
+    doc.removeEventListener('keydown', onKeyDown, true);
+    container.remove();
+    closeHook?.();
+    setAppInert(false);
+    const restore = trigger && trigger.isConnected && app?.contains(trigger) && !trigger.disabled && !trigger.hidden
+      ? trigger
+      : getFocusableElements(app, doc)[0];
+    restore?.focus();
+  }
+
+  function handleBack() {
+    if (!backdrop) return false;
+    if (!canDismiss()) return true;
+    if (onBack) onBack();
+    else close();
+    return true;
+  }
+
+  return {
+    get container() { return backdrop; },
+    isOpen: () => Boolean(backdrop),
+    open,
+    close,
+    handleBack,
+  };
+}
 
 /**
  * @typedef {object} ModalControllerDeps
@@ -101,7 +235,7 @@ export function createModalController(deps) {
       }
       panel.append(grid);
     }
-    host.swap({ panel, initialFocus: backButton });
+    host.open({ panel, initialFocus: backButton });
   }
 
   /** @param {boolean} enabled */
@@ -187,7 +321,7 @@ export function createModalController(deps) {
 
       function returnToConnections() {
         if (host.container !== connections) return;
-        host.swap({ panel, initialFocus: file });
+        host.open({ panel, initialFocus: file });
       }
 
       const cancel = button('Cancel', 'ArrowLeft', returnToConnections, 'secondary');
@@ -210,9 +344,9 @@ export function createModalController(deps) {
 
       actions.append(cancel, replace);
       confirmation.append(el('h2', '', 'Replace floor plan'), description, actions);
-      host.swap({
+      host.open({
         panel: confirmation,
-        describedBy: description,
+        describedBy: description.id,
         initialFocus: cancel,
         canDismiss: () => !submitting,
         onBack: returnToConnections,

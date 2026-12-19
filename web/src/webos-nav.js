@@ -1,8 +1,7 @@
 // D-pad spatial navigation, Back-key handling, and 3D orbit key routing
 // for House Control for webOS.
 import { shouldIgnoreDeviceRepeat } from './webos-light-modal.js';
-import { getFocusableElements } from './webos-modal.js';
-import { isBackKey } from './webos-ui.js';
+import { getFocusableElements, isBackKey } from './webos-ui.js';
 
 /**
  * @typedef {object} NavigationState
@@ -51,52 +50,50 @@ export function attachNavigation(state, options = {}) {
     const firstDevice = () => $('#device-list')?.querySelector('button:not(:disabled)');
     const scene = () => [...state.sceneNodes.values()].find(b => b.classList.contains('active')) || [...state.sceneNodes.values()][0];
 
-    if (!state.modal) {
-      if (current?.matches('[data-room]')) {
-        const tabs = [...doc.querySelectorAll('[data-room]')];
-        const i = tabs.indexOf(current);
-        if (key === 'ArrowDown') return focus(deviceFilter());
-        if (key === 'ArrowUp') return true;
-        if (key === 'ArrowLeft') return focus(tabs[Math.max(0, i - 1)]);
-        if (key === 'ArrowRight') return focus(tabs[i + 1] || $('.sync-button'));
-      }
-      if (current?.matches('.sync-button')) {
-        if (key === 'ArrowDown') return focus(deviceFilter());
-        if (key === 'ArrowLeft') return focus([...doc.querySelectorAll('[data-room]')].pop());
-        return true;
-      }
-      if (current?.matches('[data-kind]')) {
-        if (key === 'ArrowUp') return focus(selectedRoom());
-        if (key === 'ArrowDown') return focus(state.deviceKind === 'lights' ? $('#all-off') : firstDevice() || scene());
-        const filters = [...doc.querySelectorAll('[data-kind]')];
-        const i = filters.indexOf(current);
-        if (key === 'ArrowLeft') return focus(filters[i - 1] || $('#orbit'));
-        if (key === 'ArrowRight') return focus(filters[i + 1] || current);
-      }
-      if (current?.matches('#all-off')) {
-        if (key === 'ArrowUp') return focus(deviceFilter());
-        if (key === 'ArrowDown') return focus(firstDevice() || scene());
-        if (key === 'ArrowLeft') return focus($('#orbit'));
-      }
-      if (current?.matches('.light-row')) {
-        const rows = [...$('#device-list').querySelectorAll('button:not(:disabled)')];
-        const i = rows.indexOf(current);
-        if (key === 'ArrowDown') return focus(rows[i + 1] || scene());
-        if (key === 'ArrowUp') return focus(rows[i - 1] || $('#all-off'));
-        if (key === 'ArrowLeft') return focus($('#orbit'));
-      }
-      if (current?.matches('.scene-button')) {
-        const scenes = [...state.sceneNodes.values()].filter(b => !b.disabled);
-        const i = scenes.indexOf(/** @type {HTMLButtonElement} */ (current));
-        if (key === 'ArrowUp') return focus($('#orbit'));
-        if (key === 'ArrowLeft') return focus(scenes[Math.max(0, i - 1)]);
-        if (key === 'ArrowRight') return focus(scenes[Math.min(scenes.length - 1, i + 1)]);
-      }
-      if (current?.matches('#orbit')) {
-        if (key === 'ArrowUp') return focus(selectedRoom());
-        if (key === 'ArrowDown') return focus(scene());
-        if (key === 'ArrowRight') return focus(firstDevice() || deviceFilter());
-      }
+    if (!state.modal && current?.matches('[data-room]')) {
+      const tabs = [...doc.querySelectorAll('[data-room]')];
+      const i = tabs.indexOf(current);
+      if (key === 'ArrowDown') return focus(deviceFilter());
+      if (key === 'ArrowUp') return true;
+      if (key === 'ArrowLeft') return focus(tabs[Math.max(0, i - 1)]);
+      if (key === 'ArrowRight') return focus(tabs[i + 1] || $('.sync-button'));
+    }
+    if (!state.modal && current?.matches('.sync-button')) {
+      if (key === 'ArrowDown') return focus(deviceFilter());
+      if (key === 'ArrowLeft') return focus([...doc.querySelectorAll('[data-room]')].pop());
+      return true;
+    }
+    if (current?.matches('[data-kind]')) {
+      if (key === 'ArrowUp') return focus(selectedRoom());
+      if (key === 'ArrowDown') return focus(state.deviceKind === 'lights' ? $('#all-off') : firstDevice() || scene());
+      const filters = [...doc.querySelectorAll('[data-kind]')];
+      const i = filters.indexOf(current);
+      if (key === 'ArrowLeft') return focus(filters[i - 1] || $('#orbit'));
+      if (key === 'ArrowRight') return focus(filters[i + 1] || current);
+    }
+    if (current?.matches('#all-off')) {
+      if (key === 'ArrowUp') return focus(deviceFilter());
+      if (key === 'ArrowDown') return focus(firstDevice() || scene());
+      if (key === 'ArrowLeft') return focus($('#orbit'));
+    }
+    if (current?.matches('.light-row')) {
+      const rows = [...$('#device-list').querySelectorAll('button:not(:disabled)')];
+      const i = rows.indexOf(current);
+      if (key === 'ArrowDown') return focus(rows[i + 1] || scene());
+      if (key === 'ArrowUp') return focus(rows[i - 1] || $('#all-off'));
+      if (key === 'ArrowLeft') return focus($('#orbit'));
+    }
+    if (current?.matches('.scene-button')) {
+      const scenes = [...state.sceneNodes.values()].filter(b => !b.disabled);
+      const i = scenes.indexOf(/** @type {HTMLButtonElement} */ (current));
+      if (key === 'ArrowUp') return focus($('#orbit'));
+      if (key === 'ArrowLeft') return focus(scenes[Math.max(0, i - 1)]);
+      if (key === 'ArrowRight') return focus(scenes[Math.min(scenes.length - 1, i + 1)]);
+    }
+    if (current?.matches('#orbit')) {
+      if (key === 'ArrowUp') return focus(selectedRoom());
+      if (key === 'ArrowDown') return focus(scene());
+      if (key === 'ArrowRight') return focus(firstDevice() || deviceFilter());
     }
     if (!all.includes(/** @type {HTMLElement} */ (current))) {
       /** @type {HTMLElement | null} */ (all[0])?.focus();
