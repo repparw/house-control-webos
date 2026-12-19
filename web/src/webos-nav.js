@@ -3,6 +3,34 @@
 import { shouldIgnoreDeviceRepeat } from './webos-light-modal.js';
 import { isBackKey } from './webos-ui.js';
 
+const TEXT_INPUT_TYPES = new Set(['text', 'password', 'url', 'search', 'email', 'tel']);
+
+/**
+ * @param {KeyboardEvent} event
+ * @param {Element | null} activeElement
+ */
+function shouldYieldArrowKey(event, activeElement) {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return true;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return true;
+  if (!activeElement || activeElement.tagName !== 'INPUT') return false;
+  const input = /** @type {HTMLInputElement} */ (activeElement);
+  if (input.readOnly || input.disabled) return false;
+  return TEXT_INPUT_TYPES.has((input.type || 'text').toLowerCase())
+    && (event.key === 'ArrowLeft' || event.key === 'ArrowRight');
+}
+
+/**
+ * Step and clamp a 3D camera zoom factor to two decimal places.
+ *
+ * @param {number} current
+ * @param {number} delta
+ * @param {readonly number[]} range
+ * @returns {number}
+ */
+export function stepZoom(current, delta, [min, max]) {
+  return Math.round(Math.min(max, Math.max(min, current + delta)) * 100) / 100;
+}
+
 /**
  * @typedef {object} NavigationState
  * @property {HTMLElement} app
@@ -12,7 +40,11 @@ import { isBackKey } from './webos-ui.js';
  * @property {string} deviceKind
  * @property {boolean} orbiting
  * @property {{ orbit: (dx: number, dy: number) => void } | null | undefined} world
+ * @property {() => void} [zoomIn]
+ * @property {() => void} [zoomOut]
+ * @property {() => void} [resetView]
  * @property {() => void} closeModal
+ * @property {() => boolean} [handleBack]
  * @property {(id: string) => void} selectRoom
  */
 
@@ -28,15 +60,19 @@ export function attachNavigation(state, options = {}) {
   const $ = (selector) => doc.querySelector(selector);
 
   function focusables() {
-    return [...(state.modal || state.app).querySelectorAll('button:not(:disabled),input,[tabindex="0"]')]
-      .filter(node => node.getBoundingClientRect().width && node.getBoundingClientRect().height);
+    /** @type {{ el: Element, rect: DOMRect }[]} */
+    const visible = [];
+    for (const node of (state.modal || state.app).querySelectorAll('button:not(:disabled),input,[tabindex="0"]')) {
+      const rect = node.getBoundingClientRect();
+      if (rect.width && rect.height) visible.push({ el: node, rect });
+    }
+    return visible;
   }
 
   /**
    * @param {string} key
    */
   function navigate(key) {
-    const all = focusables();
     const current = doc.activeElement;
     const focus = (node) => {
       if (node) {
@@ -95,18 +131,19 @@ export function attachNavigation(state, options = {}) {
       if (key === 'ArrowDown') return focus(scene());
       if (key === 'ArrowRight') return focus(firstDevice() || deviceFilter());
     }
-    if (!all.includes(current)) {
-      /** @type {HTMLElement | null} */ (all[0])?.focus();
+    const all = focusables();
+    const currentEntry = all.find(entry => entry.el === current);
+    if (!currentEntry) {
+      /** @type {HTMLElement | null} */ (all[0]?.el ?? null)?.focus();
       return;
     }
-    const a = current.getBoundingClientRect();
+    const a = currentEntry.rect;
     const ax = a.x + a.width / 2;
     const ay = a.y + a.height / 2;
     let best = null;
     let score = Infinity;
-    for (const b of all) {
+    for (const { el: b, rect: r } of all) {
       if (b === current) continue;
-      const r = b.getBoundingClientRect();
       const dx = r.x + r.width / 2 - ax;
       const dy = r.y + r.height / 2 - ay;
       const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
@@ -126,7 +163,9 @@ export function attachNavigation(state, options = {}) {
   }
 
   function back() {
-    if (state.modal) {
+    if (state.handleBack) {
+      if (state.handleBack()) return true;
+    } else if (state.modal) {
       state.closeModal();
       return true;
     }
@@ -163,14 +202,23 @@ export function attachNavigation(state, options = {}) {
           event.key === 'ArrowLeft' ? -4 : event.key === 'ArrowRight' ? 4 : 0,
           event.key === 'ArrowUp' ? 3 : event.key === 'ArrowDown' ? -3 : 0,
         );
-      }
-      if (event.key === 'Enter') {
+      } else if (event.key === '+' || event.key === '=') {
+        event.preventDefault();
+        state.zoomIn?.();
+      } else if (event.key === '-' || event.key === '_') {
+        event.preventDefault();
+        state.zoomOut?.();
+      } else if (event.key === '0') {
+        event.preventDefault();
+        state.resetView?.();
+      } else if (event.key === 'Enter') {
         event.preventDefault();
         back();
       }
       return;
     }
     if (event.key.startsWith('Arrow')) {
+      if (shouldYieldArrowKey(event, doc.activeElement)) return;
       event.preventDefault();
       navigate(event.key);
     }

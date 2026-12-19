@@ -1,8 +1,7 @@
-import { linkOf } from '@house-control/visuals';
 import { HAConnection } from './webos-ha.js';
 import {
   PLAN_KEY, STATE_KEY, storage, makeHome, setHome, loadHome,
-  refreshLinkedStates, saveCachedState, planPreview,
+  refreshDeviceState, refreshLinkedStates, updateConnectionStale, saveCachedState, planPreview,
 } from './webos-state.js';
 import {
   snapshotDeviceState, deviceStateChanged, createStateCache,
@@ -28,6 +27,8 @@ const stateCache = createStateCache({
 const runtime = {
   home: null,
   config: null,
+  /** @type {Map<string, Array<{ section: 'lights' | 'acs', device: any, control: boolean }>>} */
+  entityLinks: new Map(),
   ha: null,
   haAddress: '',
   haCredentials: null,
@@ -36,7 +37,6 @@ const runtime = {
   reconnectAttempt: 0,
   foreground: true,
   operationCounter: 0,
-  watchedEntities: new Set(),
   haStates: new Map(),
   pendingCommands: new Map(),
   supersededCommands: new Map(),
@@ -48,25 +48,33 @@ const runtime = {
 function setHAState(state) {
   if (!state?.entity_id) return;
   runtime.haStates.set(state.entity_id, state);
-  if (!runtime.ha?.connected || !runtime.home || !runtime.config || !runtime.watchedEntities.has(state.entity_id)) return;
-  const affected = [];
-  for (const [section, devices] of [['lights', runtime.config.lights], ['acs', runtime.config.acs]]) {
-    for (const device of devices) {
-      const link = linkOf(device);
-      if (link?.id === state.entity_id || (section === 'acs' && device.sensor?.id === state.entity_id)) {
-        const deviceState = runtime.home.state[section][device.id];
-        affected.push({ section, id: device.id, state: deviceState, before: snapshotDeviceState(deviceState), isLink: link?.id === state.entity_id });
-      }
-    }
-  }
+  if (!runtime.ha?.connected || !runtime.home) return; // The initial snapshot is applied once after authentication.
+  const targets = runtime.entityLinks.get(state.entity_id);
+  if (!targets) return;
   const staleBefore = runtime.home.connection?.stale;
+  let changed = false;
+  for (const { section, device, control } of targets) {
+    const deviceState = runtime.home.state[section][device.id];
+    const before = snapshotDeviceState(deviceState);
+    refreshDeviceState(runtime, section, device, true);
+    if (control) reconcilePending(runtime, `${section}:${device.id}`, state);
+    if (!changed && deviceStateChanged(before, deviceState)) changed = true;
+  }
+  updateConnectionStale(runtime);
+  if (changed || runtime.home.connection?.stale !== staleBefore) saveCachedState(runtime);
+}
+
+function setHASnapshot(states) {
+  for (const [id, state] of states) {
+    if (state?.entity_id) runtime.haStates.set(id, state);
+  }
+  if (!runtime.ha?.connected || !runtime.home) return;
   refreshLinkedStates(runtime, true);
-  for (const item of affected) {
-    if (item.isLink) reconcilePending(runtime, `${item.section}:${item.id}`, state);
+  for (const pending of [...runtime.pendingCommands.values()]) {
+    const entity = pending.entityId ? states.get(pending.entityId) : null;
+    if (entity) reconcilePending(runtime, pending.key, entity);
   }
-  if (runtime.home.connection?.stale !== staleBefore || affected.some(item => deviceStateChanged(item.before, item.state))) {
-    saveCachedState(runtime);
-  }
+  saveCachedState(runtime);
 }
 
 function setConnectionStatus(state, label, error = null) {
@@ -136,6 +144,8 @@ async function startHA(generation) {
       failAllPending(runtime, 'Home Assistant disconnected before the command was confirmed.');
       setConnectionStatus('offline', 'Home Assistant disconnected. Reconnecting.', 'Home Assistant disconnected.');
       queueReconnect(generation);
+    }, states => {
+      if (runtime.ha === client && generation === runtime.haGeneration) setHASnapshot(states);
     });
   } catch (error) {
     client.close();

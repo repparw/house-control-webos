@@ -1,0 +1,97 @@
+// E2E checks for modal focus trapping, #app inertness, ARIA wiring, and focus restoration.
+import { expect, test } from '@playwright/test';
+import { gotoApp, openSettings, planFile } from './helpers.mjs';
+
+async function expectTrappedModal(page, { steps = 8, describedBy = null } = {}) {
+  const state = await page.evaluate(() => {
+    const app = document.querySelector('#app');
+    const dialog = document.querySelector('.modal-backdrop');
+    const labelledBy = dialog?.getAttribute('aria-labelledby') || '';
+    return {
+      appInert: Boolean(app?.inert),
+      appAriaHidden: app?.getAttribute('aria-hidden'),
+      role: dialog?.getAttribute('role'),
+      ariaModal: dialog?.getAttribute('aria-modal'),
+      hasHeading: Boolean(labelledBy && document.getElementById(labelledBy)?.textContent?.trim()),
+      describedBy: dialog?.getAttribute('aria-describedby') || null,
+    };
+  });
+  expect(state).toEqual({
+    appInert: true,
+    appAriaHidden: 'true',
+    role: 'dialog',
+    ariaModal: 'true',
+    hasHeading: true,
+    describedBy,
+  });
+
+  for (const key of ['Tab', 'Shift+Tab']) {
+    for (let i = 0; i < steps; i++) {
+      await page.keyboard.press(key);
+      const inside = await page.evaluate(() => Boolean(document.querySelector('.modal-backdrop')?.contains(document.activeElement)));
+      expect(inside, `${key} step ${i + 1} escaped modal`).toBe(true);
+    }
+  }
+}
+
+async function expectAppInteractive(page) {
+  const state = await page.evaluate(() => {
+    const app = document.querySelector('#app');
+    return {
+      hasDialog: Boolean(document.querySelector('.modal-backdrop')),
+      appInert: Boolean(app?.inert),
+      appAriaHidden: app?.getAttribute('aria-hidden'),
+    };
+  });
+  expect(state).toEqual({ hasDialog: false, appInert: false, appAriaHidden: null });
+}
+
+test('Settings, About, and Replace floor plan trap focus, keep #app inert, and restore focus', async ({ page }) => {
+  await gotoApp(page);
+  const syncButton = page.getByRole('button', { name: 'Sync & connect' });
+  await syncButton.focus();
+  await openSettings(page);
+  await expectTrappedModal(page, { steps: 12 });
+
+  // Settings -> About -> Settings keeps #app inert throughout.
+  await page.getByRole('button', { name: 'About' }).click();
+  await expect(page.locator('.info-panel')).toBeVisible();
+  await expectTrappedModal(page, { steps: 4 });
+  await page.locator('.info-panel .back-button').click();
+  await expect(page.locator('input[aria-label="Import floor plan JSON"]')).toBeVisible();
+
+  // Replace floor plan confirmation adds aria-describedby and cancels back to file input.
+  await page.locator('input[aria-label="Import floor plan JSON"]').setInputFiles(await planFile());
+  await expect(page.locator('#webos-import-description')).toBeVisible();
+  await expectTrappedModal(page, { steps: 4, describedBy: 'webos-import-description' });
+
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#webos-import-description')).toHaveCount(0);
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Import floor plan JSON');
+
+  // Escape closes Settings and restores focus to Sync & connect.
+  await page.keyboard.press('Escape');
+  await expectAppInteractive(page);
+  await expect(syncButton).toBeFocused();
+});
+
+test('Light controls modal traps Tab focus and restores light row focus on Back', async ({ page }) => {
+  await gotoApp(page);
+  const firstLight = page.locator('#device-list button.light-row').first();
+  await expect(firstLight).toBeVisible();
+  const lightLabel = await firstLight.getAttribute('aria-label');
+  await firstLight.focus();
+
+  await page.keyboard.down('Enter');
+  await page.waitForTimeout(550);
+  await page.keyboard.up('Enter');
+
+  await expect(page.locator('.light-modal')).toBeVisible();
+  await expectTrappedModal(page, { steps: 12 });
+
+  await page.evaluate(() => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'BrowserBack', keyCode: 461, bubbles: true, cancelable: true }));
+  });
+  await expectAppInteractive(page);
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe(lightLabel);
+});

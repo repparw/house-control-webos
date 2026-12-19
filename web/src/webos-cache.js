@@ -1,4 +1,4 @@
-import { normalize, linkOf } from '@house-control/visuals';
+import { normalize, linkOf } from '@house-control/visuals/config';
 
 export const LIGHT_STATE_KEYS = ['on', 'brightness', 'temp', 'color', 'capabilities'];
 export const AC_STATE_KEYS = ['on', 'target', 'mode', 'fan', 'roomTemp'];

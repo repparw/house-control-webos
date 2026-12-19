@@ -1,4 +1,4 @@
-import { normalize, linkOf } from '@house-control/visuals';
+import { normalize, linkOf } from '@house-control/visuals/config';
 import { haReading, haLightCapabilities, isHAControlEntity } from './webos-ha.js';
 import {
   LIGHT_STATE_KEYS,
@@ -85,17 +85,19 @@ function carryOverDeviceState(targetState, config, oldConfig, oldStates) {
 export function setHome(runtime, home, config = null) {
   runtime.home = home;
   runtime.config = config;
-  runtime.watchedEntities.clear();
-  if (!config) return;
-  for (const device of config.lights) {
-    const link = linkOf(device);
-    if (link?.service === 'homeassistant' && link.id) runtime.watchedEntities.add(link.id);
+  const entityLinks = new Map();
+  if (config) {
+    const add = (id, entry) => (entityLinks.get(id) ?? entityLinks.set(id, []).get(id)).push(entry);
+    for (const [section, devices] of /** @type {const} */ ([['lights', config.lights], ['acs', config.acs]])) {
+      for (const device of devices) {
+        const link = linkOf(device);
+        if (link?.service === 'homeassistant' && link.id) add(link.id, { section, device, control: true });
+        if (section === 'acs' && device.sensor?.service === 'homeassistant' && device.sensor.id)
+          add(device.sensor.id, { section: 'acs', device, control: false });
+      }
+    }
   }
-  for (const device of config.acs) {
-    const link = linkOf(device);
-    if (link?.service === 'homeassistant' && link.id) runtime.watchedEntities.add(link.id);
-    if (device.sensor?.service === 'homeassistant' && device.sensor.id) runtime.watchedEntities.add(device.sensor.id);
-  }
+  runtime.entityLinks = entityLinks;
 }
 
 export function makeHome(runtime, plan, options = {}) {
@@ -158,82 +160,64 @@ export function currentReading(runtime, section, device) {
   return haReading(runtime.haStates.get(link.id));
 }
 
+export function updateConnectionStale(runtime) {
+  const { home } = runtime;
+  if (home?.connection)
+    home.connection.stale = Object.values(home.state.lights).some(s => s.stale) || Object.values(home.state.acs).some(s => s.stale);
+}
+
+export function refreshDeviceState(runtime, section, device, applyAuthority) {
+  const { home, ha, haStates, pendingCommands } = runtime;
+  const link = linkOf(device);
+  const state = home.state[section][device.id];
+  const syncSensor = () => {
+    if (!applyAuthority || section !== 'acs' || device.sensor?.service !== 'homeassistant') return;
+    const value = haReading(haStates.get(device.sensor.id))?.temperature;
+    if (Number.isFinite(value)) state.roomTemp = value;
+  };
+  if (!link) {
+    Object.assign(state, { online: true, known: true, simulated: true, stale: false, pending: false, controlEnabled: true, status: 'simulated' });
+    syncSensor();
+    return;
+  }
+  const entity = haStates.get(link.id);
+  if (applyAuthority && entity) {
+    const name = entity.attributes?.friendly_name;
+    state.displayName = typeof name === 'string' ? name.trim() || null : null;
+    if (section === 'lights') state.capabilities = haLightCapabilities(entity);
+  }
+  if (link.service !== 'homeassistant' || !validHAEntity(section, link.id)) {
+    const unsupported = link.service !== 'homeassistant';
+    Object.assign(state, {
+      online: false, known: false, simulated: false, stale: false, pending: false, controlEnabled: false,
+      status: unsupported ? 'unsupported' : 'invalid',
+      error: deviceError(runtime, section, device, link),
+      errorCode: unsupported ? 'UNSUPPORTED_PROVIDER' : 'INVALID_ENTITY',
+    });
+    return;
+  }
+  const reading = haReading(entity);
+  const part = reading?.[section === 'lights' ? 'light' : 'ac'];
+  if (applyAuthority && reading?.online && part) Object.assign(state, part, { known: true });
+  syncSensor();
+  if (ha?.connected) {
+    Object.assign(state, { online: reading?.online === true, stale: false, status: reading?.online ? 'live' : 'unavailable', controlEnabled: reading?.online === true });
+  } else {
+    const stale = state.known === true;
+    Object.assign(state, { online: false, stale, status: stale ? 'stale' : 'disconnected', controlEnabled: false });
+  }
+  const pending = pendingCommands.get(`${section}:${device.id}`);
+  if (pending) Object.assign(state, pending.patch, { pending: true });
+  else state.pending = false;
+}
+
 export function refreshLinkedStates(runtime, applyAuthority = runtime.ha?.connected === true) {
   if (!runtime.home || !runtime.config) return;
-  const { home, config, ha, haStates, pendingCommands } = runtime;
-  for (const [section, devices] of [['lights', config.lights], ['acs', config.acs]]) {
-    for (const device of devices) {
-      const link = linkOf(device);
-      const state = home.state[section][device.id];
-      if (!link) {
-        state.online = true;
-        state.known = true;
-        state.simulated = true;
-        state.stale = false;
-        state.pending = false;
-        state.controlEnabled = true;
-        state.status = 'simulated';
-        continue;
-      }
-      const entity = haStates.get(link.id);
-      if (applyAuthority && entity) {
-        const name = entity.attributes?.friendly_name;
-        state.displayName = typeof name === 'string' ? name.trim() || null : null;
-        if (section === 'lights') state.capabilities = haLightCapabilities(entity);
-      }
-      if (link.service !== 'homeassistant') {
-        state.online = false;
-        state.known = false;
-        state.simulated = false;
-        state.stale = false;
-        state.pending = false;
-        state.controlEnabled = false;
-        state.status = 'unsupported';
-        state.error = deviceError(runtime, section, device, link);
-        state.errorCode = 'UNSUPPORTED_PROVIDER';
-        continue;
-      }
-      if (!validHAEntity(section, link.id)) {
-        state.online = false;
-        state.known = false;
-        state.simulated = false;
-        state.stale = false;
-        state.pending = false;
-        state.controlEnabled = false;
-        state.status = 'invalid';
-        state.error = deviceError(runtime, section, device, link);
-        state.errorCode = 'INVALID_ENTITY';
-        continue;
-      }
-      const reading = haReading(entity);
-      const part = reading?.[section === 'lights' ? 'light' : 'ac'];
-      if (applyAuthority && section === 'acs' && device.sensor?.service === 'homeassistant') {
-        const value = haReading(haStates.get(device.sensor.id))?.temperature;
-        if (Number.isFinite(value)) state.roomTemp = value;
-      }
-      if (applyAuthority && reading?.online && part) {
-        Object.assign(state, part);
-        state.known = true;
-      }
-      if (ha?.connected) {
-        state.online = reading?.online === true;
-        state.stale = false;
-        state.status = reading?.online ? 'live' : 'unavailable';
-        state.controlEnabled = reading?.online === true;
-      } else {
-        state.online = false;
-        state.stale = state.known === true;
-        state.status = state.stale ? 'stale' : 'disconnected';
-        state.controlEnabled = false;
-      }
-      const pending = pendingCommands.get(`${section}:${device.id}`);
-      if (pending) {
-        Object.assign(state, pending.patch);
-        state.pending = true;
-      } else state.pending = false;
-    }
+  const { config } = runtime;
+  for (const [section, devices] of /** @type {const} */ ([['lights', config.lights], ['acs', config.acs]])) {
+    for (const device of devices) refreshDeviceState(runtime, section, device, applyAuthority);
   }
-  if (home.connection) home.connection.stale = Object.values(home.state.lights).concat(Object.values(home.state.acs)).some(s => s.stale);
+  updateConnectionStale(runtime);
 }
 
 export function planPreview(runtime, raw) {
