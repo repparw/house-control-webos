@@ -15,6 +15,46 @@ export function fingerprint(value) {
 }
 
 /**
+ * @param {Record<string, any> | null | undefined} a
+ * @param {Record<string, any> | null | undefined} b
+ */
+function sameShallow(a, b) {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const key of keys) {
+    if (!Object.hasOwn(b, key) || !Object.is(a[key], b[key])) return false;
+  }
+  return true;
+}
+
+/** @param {Record<string, any>} state */
+export function snapshotDeviceState(state) {
+  return state.capabilities ? { ...state, capabilities: { ...state.capabilities } } : { ...state };
+}
+
+/**
+ * @param {Record<string, any>} before
+ * @param {Record<string, any>} after
+ */
+export function deviceStateChanged(before, after) {
+  const keys = Object.keys(after);
+  if (keys.length !== Object.keys(before).length) return true;
+  for (const key of keys) {
+    if (!Object.hasOwn(before, key)) return true;
+    const prev = before[key];
+    const next = after[key];
+    if (key === 'capabilities') {
+      if (!sameShallow(prev, next)) return true;
+    } else if (!Object.is(prev, next)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * @param {Record<string, any>} target
  * @param {Record<string, any> | null | undefined} source
  * @param {string[]} keys

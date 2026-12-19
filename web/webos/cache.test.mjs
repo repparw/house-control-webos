@@ -1,7 +1,7 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { fingerprint, restoreCachedState, serializeStateCache } from '../src/webos-cache.js';
+import { fingerprint, restoreCachedState, serializeStateCache, snapshotDeviceState, deviceStateChanged } from '../src/webos-cache.js';
 
 const STATE_KEY = 'house-control:webos:state:v1';
 const demoLoftPlan = JSON.parse(await readFile(new URL('../public/plans/demo-loft.json', import.meta.url), 'utf8'));
@@ -117,6 +117,13 @@ test('serializeStateCache and restoreCachedState support compact v2, pending aut
   assert.equal(restoreCachedState(targetV1, { getItem: () => legacy }, STATE_KEY), true);
   assert.equal(targetV1.state.lights[linkedId].displayName, 'Legacy');
   assert.equal(restoreCachedState(makeTarget(), { getItem: () => JSON.stringify({ version: 1, plan: { ...plan, name: 'Other' }, state: { lights: {}, acs: {} } }) }, STATE_KEY), false);
+
+  // Lightweight field check detects primitive and nested capability changes without JSON.stringify.
+  const lightState = { on: true, brightness: 0.5, capabilities: { brightness: true, temp: false, color: false, minTemp: 2200, maxTemp: 6500 } };
+  const snap = snapshotDeviceState(lightState);
+  assert.equal(deviceStateChanged(snap, { ...lightState, capabilities: { ...lightState.capabilities } }), false);
+  assert.equal(deviceStateChanged(snap, { ...lightState, brightness: 0.6 }), true);
+  assert.equal(deviceStateChanged(snap, { ...lightState, capabilities: { ...lightState.capabilities, color: true } }), true);
 });
 
 test('unrelated/unchanged HA frames skip work and linked bursts debounce into 1 compact v2 write', async () => {

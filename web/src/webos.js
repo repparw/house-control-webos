@@ -5,6 +5,8 @@ import {
   AC_STATE_KEYS,
   fingerprint,
   copyStateFields,
+  snapshotDeviceState,
+  deviceStateChanged,
   restoreCachedState as restoreCachedStateInto,
   createStateCache,
 } from './webos-cache.js';
@@ -275,16 +277,19 @@ function setHAState(state) {
     for (const device of devices) {
       const link = linkOf(device);
       if (link?.id === state.entity_id || (section === 'acs' && device.sensor?.id === state.entity_id)) {
-        affected.push({ section, id: device.id, state: home.state[section][device.id], isLink: link?.id === state.entity_id });
+        const deviceState = home.state[section][device.id];
+        affected.push({ section, id: device.id, state: deviceState, before: snapshotDeviceState(deviceState), isLink: link?.id === state.entity_id });
       }
     }
   }
-  const before = JSON.stringify([home.connection?.stale, ...affected.map(a => a.state)]);
+  const staleBefore = home.connection?.stale;
   refreshLinkedStates(true);
   for (const item of affected) {
     if (item.isLink) reconcilePending(`${item.section}:${item.id}`, state);
   }
-  if (JSON.stringify([home.connection?.stale, ...affected.map(a => a.state)]) !== before) saveCachedState();
+  if (home.connection?.stale !== staleBefore || affected.some(item => deviceStateChanged(item.before, item.state))) {
+    saveCachedState();
+  }
 }
 
 function setConnectionStatus(state, label, error = null) {
