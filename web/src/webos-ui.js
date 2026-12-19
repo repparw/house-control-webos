@@ -50,25 +50,3 @@ export function deviceStatus(state) {
 export function isBackKey(event) {
   return Boolean(event && (event.key === 'Escape' || event.key === 'BrowserBack' || event.keyCode === 461));
 }
-
-export const FOCUSABLE_SELECTOR =
-  'a[href],area[href],button:not(:disabled),input:not(:disabled):not([type="hidden"]),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])';
-
-/**
- * Return visible, enabled focusable descendants of root in DOM order.
- *
- * @param {ParentNode | null | undefined} root
- * @param {Document} [doc]
- * @returns {HTMLElement[]}
- */
-export function getFocusableElements(root, doc = globalThis.document) {
-  if (!root) return [];
-  const view = doc?.defaultView;
-  return /** @type {HTMLElement[]} */ ([...root.querySelectorAll(FOCUSABLE_SELECTOR)]).filter((node) => {
-    if (/** @type {any} */ (node).disabled || node.hidden || node.closest?.('[hidden],[inert]')) return false;
-    const style = view?.getComputedStyle?.(node);
-    if (style && (style.display === 'none' || style.visibility === 'hidden')) return false;
-    const rect = node.getBoundingClientRect?.();
-    return !rect || (rect.width > 0 && rect.height > 0);
-  });
-}

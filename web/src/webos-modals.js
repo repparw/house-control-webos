@@ -7,141 +7,21 @@ import { ABOUT, SUPPORT_INTRO, SUPPORT_LINKS } from './support.js';
 import { createLightControlsPanel } from './webos-light-modal.js';
 import { createHASetupForm } from './webos-setup.js';
 import { createAppearanceSelector } from './webos-theme.js';
-import { el, getFocusableElements } from './webos-ui.js';
+import { el } from './webos-ui.js';
 
-/**
- * Minimal modal host: marks #app inert, traps Tab/Shift+Tab inside the dialog,
- * wires ARIA dialog attributes, supports in-place panel swaps, and restores focus.
- *
- * @param {{ app: HTMLElement | null, document?: Document }} options
- */
-export function createModalHost({ app, document: doc = globalThis.document }) {
-  /** @type {HTMLElement | null} */
-  let backdrop = null;
-  /** @type {HTMLElement | null} */
-  let activePanel = null;
-  /** @type {any} */
-  let savedTrigger = null;
-  /** @type {() => boolean} */
-  let canDismiss = () => true;
-  /** @type {(() => void) | null} */
-  let onBack = null;
-  /** @type {(() => void) | null} */
-  let onClose = null;
-  let titleId = 0;
+const FOCUSABLE =
+  'a[href],area[href],button:not(:disabled),input:not(:disabled):not([type="hidden"]),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])';
 
-  /** @param {boolean} inert */
-  function setAppInert(inert) {
-    if (!app) return;
-    app.inert = inert;
-    if (inert) app.setAttribute('aria-hidden', 'true');
-    else app.removeAttribute('aria-hidden');
-  }
-
-  /** @param {KeyboardEvent} event */
-  function onKeyDown(event) {
-    if (!backdrop || event.key !== 'Tab') return;
-    event.preventDefault();
-    const list = getFocusableElements(backdrop, doc);
-    if (!list.length) {
-      const fallback = activePanel || backdrop;
-      if (fallback.getAttribute?.('tabindex') === null) fallback.tabIndex = -1;
-      fallback.focus();
-      return;
-    }
-    const index = list.indexOf(/** @type {HTMLElement} */ (doc.activeElement));
-    const next = index === -1
-      ? (event.shiftKey ? list[list.length - 1] : list[0])
-      : list[(index + (event.shiftKey ? -1 : 1) + list.length) % list.length];
-    next.focus();
-  }
-
-  /**
-   * @param {{
-   *   panel: HTMLElement,
-   *   backdropClass?: string,
-   *   describedBy?: string,
-   *   initialFocus?: HTMLElement | (() => HTMLElement | null) | null,
-   *   trigger?: Element | null,
-   *   canDismiss?: () => boolean,
-   *   onBack?: () => void,
-   *   onClose?: () => void,
-   * }} options
-   */
-  function open({ panel, backdropClass = '', describedBy = '', initialFocus = null, trigger, canDismiss: guard, onBack: backHandler, onClose: closeHandler }) {
-    if (!backdrop) {
-      const active = trigger !== undefined ? trigger : doc.activeElement;
-      savedTrigger = active && app?.contains(active) ? active : null;
-      backdrop = doc.createElement('div');
-      backdrop.setAttribute('role', 'dialog');
-      backdrop.setAttribute('aria-modal', 'true');
-      setAppInert(true);
-      doc.body.append(backdrop);
-      doc.addEventListener('keydown', onKeyDown, true);
-    } else {
-      const prevClose = onClose;
-      onClose = null;
-      prevClose?.();
-    }
-
-    backdrop.className = backdropClass ? `modal-backdrop ${backdropClass}` : 'modal-backdrop';
-    activePanel = panel;
-    canDismiss = guard || (() => true);
-    onBack = backHandler || null;
-    onClose = closeHandler || null;
-    backdrop.replaceChildren(panel);
-
-    const heading = panel.querySelector('h1,h2,h3');
-    if (heading) {
-      if (!heading.id) heading.id = `webos-modal-title-${++titleId}`;
-      backdrop.setAttribute('aria-labelledby', heading.id);
-    } else {
-      backdrop.removeAttribute('aria-labelledby');
-    }
-    if (describedBy) backdrop.setAttribute('aria-describedby', describedBy);
-    else backdrop.removeAttribute('aria-describedby');
-
-    const requested = typeof initialFocus === 'function' ? initialFocus() : initialFocus;
-    const focusTarget = (requested && !/** @type {any} */ (requested).disabled && !requested.hidden)
-      ? requested
-      : getFocusableElements(backdrop, doc)[0] || panel;
-    if (focusTarget === panel && panel.getAttribute?.('tabindex') === null) panel.tabIndex = -1;
-    focusTarget.focus();
-    return backdrop;
-  }
-
-  function close() {
-    if (!backdrop) return;
-    const container = backdrop;
-    const trigger = savedTrigger;
-    const closeHook = onClose;
-    backdrop = activePanel = savedTrigger = onBack = onClose = null;
-    canDismiss = () => true;
-    doc.removeEventListener('keydown', onKeyDown, true);
-    container.remove();
-    closeHook?.();
-    setAppInert(false);
-    const restore = trigger && trigger.isConnected && app?.contains(trigger) && !trigger.disabled && !trigger.hidden
-      ? trigger
-      : getFocusableElements(app, doc)[0];
-    restore?.focus();
-  }
-
-  function handleBack() {
-    if (!backdrop) return false;
-    if (!canDismiss()) return true;
-    if (onBack) onBack();
-    else close();
-    return true;
-  }
-
-  return {
-    get container() { return backdrop; },
-    isOpen: () => Boolean(backdrop),
-    open,
-    close,
-    handleBack,
-  };
+/** @param {ParentNode | null | undefined} root */
+function focusables(root) {
+  if (!root) return [];
+  return /** @type {HTMLElement[]} */ ([...root.querySelectorAll(FOCUSABLE)]).filter((node) => {
+    if (/** @type {any} */ (node).disabled || node.hidden || node.closest('[hidden],[inert]')) return false;
+    const style = getComputedStyle(node);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    const rect = node.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  });
 }
 
 /**
@@ -171,19 +51,115 @@ export function qr(value, size) {
 /** @param {ModalControllerDeps} deps */
 export function createModalController(deps) {
   const { app, credentials, icon, button, getLightState, roomName, appVersion, getAppearanceMode, onAppearanceChange, command, toast, rebootHome } = deps;
-  const host = createModalHost({ app, document });
 
+  /** @type {HTMLElement | null} */
+  let modal = null;
+  /** @type {any} */
+  let lastFocus = null;
   /** @type {{ id: string, sync: (next?: any) => void } | null} */
   let activeLightModal = null;
+  /** @type {() => boolean} */
+  let canDismiss = () => true;
+  /** @type {(() => void) | null} */
+  let onBack = null;
   let settingsRequest = 0;
+  let titleId = 0;
+
+  /** @param {boolean} inert */
+  function setAppInert(inert) {
+    if (!app) return;
+    app.inert = inert;
+    if (inert) app.setAttribute('aria-hidden', 'true');
+    else app.removeAttribute('aria-hidden');
+  }
+
+  /** @param {KeyboardEvent} event */
+  function trapTab(event) {
+    if (!modal || event.key !== 'Tab') return;
+    event.preventDefault();
+    const list = focusables(modal);
+    if (!list.length) {
+      const fallback = /** @type {HTMLElement} */ (modal.firstElementChild || modal);
+      if (!fallback.hasAttribute('tabindex')) fallback.tabIndex = -1;
+      fallback.focus();
+      return;
+    }
+    const i = list.indexOf(/** @type {HTMLElement} */ (document.activeElement));
+    const next = i === -1 ? (event.shiftKey ? list[list.length - 1] : list[0]) : list[(i + (event.shiftKey ? -1 : 1) + list.length) % list.length];
+    next.focus();
+  }
+
+  /**
+   * @param {HTMLElement} panel
+   * @param {{
+   *   backdropClass?: string,
+   *   describedBy?: string,
+   *   initialFocus?: HTMLElement | null,
+   *   trigger?: Element | null,
+   *   canDismiss?: () => boolean,
+   *   onBack?: (() => void) | null,
+   * }} [options]
+   */
+  function showModal(panel, { backdropClass = '', describedBy = '', initialFocus = null, trigger, canDismiss: guard, onBack: backHandler } = {}) {
+    if (!modal) {
+      const active = trigger !== undefined ? trigger : document.activeElement;
+      lastFocus = active && app?.contains(active) ? active : null;
+      modal = el('div', 'modal-backdrop');
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      setAppInert(true);
+      document.body.append(modal);
+      document.addEventListener('keydown', trapTab, true);
+    }
+    modal.className = backdropClass ? `modal-backdrop ${backdropClass}` : 'modal-backdrop';
+    canDismiss = guard || (() => true);
+    onBack = backHandler || null;
+    modal.replaceChildren(panel);
+
+    const heading = panel.querySelector('h1,h2,h3');
+    if (heading) {
+      if (!heading.id) heading.id = `webos-modal-title-${++titleId}`;
+      modal.setAttribute('aria-labelledby', heading.id);
+    } else {
+      modal.removeAttribute('aria-labelledby');
+    }
+    if (describedBy) modal.setAttribute('aria-describedby', describedBy);
+    else modal.removeAttribute('aria-describedby');
+
+    const target = (initialFocus && !/** @type {any} */ (initialFocus).disabled && !initialFocus.hidden)
+      ? initialFocus
+      : focusables(modal)[0] || panel;
+    if (target === panel && !panel.hasAttribute('tabindex')) panel.tabIndex = -1;
+    target.focus();
+    return modal;
+  }
 
   function closeModal() {
-    host.close();
+    if (!modal) return;
+    const container = modal;
+    const trigger = lastFocus;
+    modal = lastFocus = activeLightModal = onBack = null;
+    canDismiss = () => true;
+    document.removeEventListener('keydown', trapTab, true);
+    container.remove();
+    setAppInert(false);
+    const restore = trigger && trigger.isConnected && app?.contains(trigger) && !trigger.disabled && !trigger.hidden
+      ? trigger
+      : focusables(app)[0];
+    restore?.focus();
+  }
+
+  function handleBack() {
+    if (!modal) return false;
+    if (!canDismiss()) return true;
+    if (onBack) onBack();
+    else closeModal();
+    return true;
   }
 
   /** @param {{ id: string, name: string, room: string }} device */
   function openLightModal(device) {
-    if (host.isOpen()) return;
+    if (modal) return;
     const { panel, sync } = createLightControlsPanel({
       device,
       getState: () => getLightState(device.id),
@@ -193,14 +169,12 @@ export function createModalController(deps) {
       createIcon: name => icon(name),
     });
     activeLightModal = { id: device.id, sync };
-    host.open({
-      panel,
+    showModal(panel, {
       backdropClass: 'light-modal-backdrop',
-      initialFocus: () => /** @type {HTMLElement | null} */ (
+      initialFocus: /** @type {HTMLElement | null} */ (
         panel.querySelector('.light-power:not(:disabled), .light-step:not(:disabled), .light-preset:not(:disabled), .color-swatch:not(:disabled)')
         || panel.querySelector('button:not(:disabled)')
       ),
-      onClose: () => { activeLightModal = null; },
     });
   }
 
@@ -235,7 +209,7 @@ export function createModalController(deps) {
       }
       panel.append(grid);
     }
-    host.open({ panel, initialFocus: backButton });
+    showModal(panel, { initialFocus: backButton });
   }
 
   /** @param {boolean} enabled */
@@ -247,7 +221,7 @@ export function createModalController(deps) {
 
   async function openSettings() {
     const requestId = ++settingsRequest;
-    const trigger = host.isOpen() ? undefined : document.activeElement;
+    const trigger = modal ? undefined : document.activeElement;
     const panel = el('section', 'sync-panel');
     const message = el('p', 'sync-note');
     message.setAttribute('role', 'status');
@@ -298,12 +272,12 @@ export function createModalController(deps) {
         const payload = JSON.parse(await selected.text());
         const plan = payload?.plan ?? payload;
         const preview = await api('/api/webos/plan/preview', { plan });
-        if (host.container === connections) confirmImport(plan, preview.plan.name);
+        if (modal === connections) confirmImport(plan, preview.plan.name);
       } catch (error) {
         message.textContent = error.message;
       } finally {
         file.disabled = false;
-        if (host.container === connections && panel.isConnected) file.focus();
+        if (modal === connections && panel.isConnected) file.focus();
       }
     };
 
@@ -320,13 +294,13 @@ export function createModalController(deps) {
       let submitting = false;
 
       function returnToConnections() {
-        if (host.container !== connections) return;
-        host.open({ panel, initialFocus: file });
+        if (modal !== connections) return;
+        showModal(panel, { initialFocus: file });
       }
 
       const cancel = button('Cancel', 'ArrowLeft', returnToConnections, 'secondary');
       const replace = button('Replace floor plan', 'Check', async () => {
-        if (submitting || host.container !== connections || !confirmation.isConnected) return;
+        if (submitting || modal !== connections || !confirmation.isConnected) return;
         submitting = true;
         cancel.disabled = replace.disabled = true;
         confirmation.focus();
@@ -336,7 +310,7 @@ export function createModalController(deps) {
           submitting = false;
           cancel.disabled = replace.disabled = false;
           message.textContent = error.message;
-          if (host.container === connections) returnToConnections();
+          if (modal === connections) returnToConnections();
           return;
         }
         await rebootHome();
@@ -344,8 +318,7 @@ export function createModalController(deps) {
 
       actions.append(cancel, replace);
       confirmation.append(el('h2', '', 'Replace floor plan'), description, actions);
-      host.open({
-        panel: confirmation,
+      showModal(confirmation, {
         describedBy: description.id,
         initialFocus: cancel,
         canDismiss: () => !submitting,
@@ -360,18 +333,17 @@ export function createModalController(deps) {
       button('About', 'Info', () => openInfo('about'), 'secondary'),
       button('Support', 'HandHeart', () => openInfo('support'), 'secondary'),
     );
-    connections = host.open({
-      panel,
+    connections = showModal(panel, {
       trigger,
-      initialFocus: () => /** @type {HTMLElement | null} */ (panel.querySelector('button')),
+      initialFocus: /** @type {HTMLElement | null} */ (panel.querySelector('button')),
     });
   }
 
   return {
-    get modal() { return host.container; },
+    get modal() { return modal; },
     syncActiveLight(lights) { if (activeLightModal) activeLightModal.sync(lights[activeLightModal.id]); },
     closeModal,
-    handleBack: () => host.handleBack(),
+    handleBack,
     openLightModal,
     openInfo,
     openSettings,

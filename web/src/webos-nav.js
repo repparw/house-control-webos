@@ -1,7 +1,7 @@
 // D-pad spatial navigation, Back-key handling, and 3D orbit key routing
 // for House Control for webOS.
 import { shouldIgnoreDeviceRepeat } from './webos-light-modal.js';
-import { getFocusableElements, isBackKey } from './webos-ui.js';
+import { isBackKey } from './webos-ui.js';
 
 /**
  * @typedef {object} NavigationState
@@ -29,7 +29,8 @@ export function attachNavigation(state, options = {}) {
   const $ = (selector) => doc.querySelector(selector);
 
   function focusables() {
-    return getFocusableElements(state.modal || state.app, doc);
+    return [...(state.modal || state.app).querySelectorAll('button:not(:disabled),input,[tabindex="0"]')]
+      .filter(node => node.getBoundingClientRect().width && node.getBoundingClientRect().height);
   }
 
   /**
@@ -95,7 +96,7 @@ export function attachNavigation(state, options = {}) {
       if (key === 'ArrowDown') return focus(scene());
       if (key === 'ArrowRight') return focus(firstDevice() || deviceFilter());
     }
-    if (!all.includes(/** @type {HTMLElement} */ (current))) {
+    if (!all.includes(current)) {
       /** @type {HTMLElement | null} */ (all[0])?.focus();
       return;
     }
