@@ -5,16 +5,11 @@
 // It uses only the injected document and reads state through getState(), keeping the
 // adapter and renderer out of the input path.
 
+import { deviceStatus, el, isBackKey } from './webos-ui.js';
+
 export const LONG_PRESS_MS = 450;
 
 const DEVICE_CONTROL_SELECTOR = '.light-row, .power, .step, .scene-button, #all-off';
-const STATUS_LABELS = {
-  stale: 'Last known',
-  unavailable: 'Unavailable',
-  disconnected: 'Offline',
-  unsupported: 'Unsupported',
-  invalid: 'Invalid entity',
-};
 const DEFAULT_CAPABILITIES = { brightness: false, temp: false, color: false, minTemp: 2200, maxTemp: 6500 };
 const BRIGHTNESS_STEP = 0.1;
 const BRIGHTNESS_MIN = 0.05;
@@ -100,7 +95,7 @@ export function attachLightRowInput(button, options = {}) {
   };
 
   const onKeyDown = (event) => {
-    if (event.key === 'Escape' || event.key === 'BrowserBack' || event.keyCode === 461) {
+    if (isBackKey(event)) {
       cancelAll();
       return;
     }
@@ -182,41 +177,15 @@ export function attachLightRowInput(button, options = {}) {
 
 /**
  * @param {Document} doc
- * @param {string} tag
- * @param {string} [cls]
- * @param {string} [text]
- * @returns {HTMLElement}
- */
-function lightEl(doc, tag, cls, text) {
-  const node = doc.createElement(tag);
-  if (cls) node.className = cls;
-  if (text != null) node.textContent = text;
-  return node;
-}
-
-/**
- * @param {Document} doc
  * @param {string} cls
  * @param {string} label
  * @returns {HTMLButtonElement}
  */
 function lightButton(doc, cls, label) {
-  const node = /** @type {HTMLButtonElement} */ (doc.createElement('button'));
+  const node = el('button', cls, undefined, doc);
   node.type = 'button';
-  node.className = cls;
   node.setAttribute('aria-label', label);
   return node;
-}
-
-/**
- * @param {any} state
- * @returns {string}
- */
-function lightStatus(state) {
-  if (state.pending) return 'Pending';
-  if (state.error) return state.error;
-  const labels = /** @type {Record<string, string>} */ (STATUS_LABELS);
-  return labels[state.status] || '';
 }
 
 /**
@@ -274,20 +243,20 @@ export function createLightControlsPanel(options = /** @type {LightPanelOptions}
     if (node) button.append(node);
   };
 
-  const header = lightEl(doc, 'div', 'light-modal-header');
+  const header = el('div', 'light-modal-header', undefined, doc);
   const back = lightButton(doc, 'back-button', 'Back');
   addIcon(back, 'ArrowLeft');
-  back.append(lightEl(doc, 'span', '', 'Back'));
+  back.append(el('span', '', 'Back', doc));
   back.addEventListener('click', () => onClose());
 
-  const heading = lightEl(doc, 'div', 'light-modal-heading');
-  const title = lightEl(doc, 'h2', 'light-modal-title');
-  const subtitle = lightEl(doc, 'p', 'sync-description light-modal-subtitle');
+  const heading = el('div', 'light-modal-heading', undefined, doc);
+  const title = el('h2', 'light-modal-title', undefined, doc);
+  const subtitle = el('p', 'sync-description light-modal-subtitle', undefined, doc);
   heading.append(title, subtitle);
 
   const power = lightButton(doc, 'power light-power', 'Toggle power');
   addIcon(power, 'Power');
-  const powerLabel = lightEl(doc, 'span', 'light-power-label');
+  const powerLabel = el('span', 'light-power-label', undefined, doc);
   power.append(powerLabel);
   power.addEventListener('click', () => onAction({ kind: 'light', id: device.id, on: !readState().on }));
 
@@ -298,17 +267,17 @@ export function createLightControlsPanel(options = /** @type {LightPanelOptions}
   let brightnessReadout = null;
   const brightnessPresets = [];
   if (caps.brightness) {
-    const section = lightEl(doc, 'div', 'light-section light-brightness');
-    section.append(lightEl(doc, 'h3', 'light-section-title', 'Brightness'));
-    const controls = lightEl(doc, 'div', 'light-control');
+    const section = el('div', 'light-section light-brightness', undefined, doc);
+    section.append(el('h3', 'light-section-title', 'Brightness', doc));
+    const controls = el('div', 'light-control', undefined, doc);
     const minus = lightButton(doc, 'step light-step', 'Decrease brightness');
-    minus.append(lightEl(doc, 'span', 'step-sign', '-'));
-    const readout = lightEl(doc, 'span', 'light-readout');
+    minus.append(el('span', 'step-sign', '-', doc));
+    const readout = el('span', 'light-readout', undefined, doc);
     readout.setAttribute('role', 'status');
     readout.setAttribute('aria-live', 'polite');
     readout.setAttribute('aria-atomic', 'true');
     const plus = lightButton(doc, 'step light-step', 'Increase brightness');
-    plus.append(lightEl(doc, 'span', 'step-sign', '+'));
+    plus.append(el('span', 'step-sign', '+', doc));
 
     const applyBrightness = (delta) => {
       const state = readState();
@@ -321,13 +290,13 @@ export function createLightControlsPanel(options = /** @type {LightPanelOptions}
     controls.append(minus, readout, plus);
     actions.push(minus, plus);
 
-    const presets = lightEl(doc, 'div', 'light-presets');
+    const presets = el('div', 'light-presets', undefined, doc);
     for (const value of [0.25, 0.5, 0.75, 1]) {
       const percent = Math.round(value * 100);
       const preset = lightButton(doc, 'light-preset', `Set brightness ${percent}%`);
       preset.dataset.value = String(value);
       preset.setAttribute('data-value', String(value));
-      preset.append(lightEl(doc, 'span', '', `${percent}%`));
+      preset.append(el('span', '', `${percent}%`, doc));
       preset.addEventListener('click', () => onAction({ kind: 'lightSet', id: device.id, on: true, brightness: value }));
       presets.append(preset);
       brightnessPresets.push(preset);
@@ -351,17 +320,17 @@ export function createLightControlsPanel(options = /** @type {LightPanelOptions}
     const standard = KELVIN_PRESETS.filter(kelvin => kelvin >= low && kelvin <= high);
     const values = standard.length ? standard : [...new Set([low, tempFallback, high])];
 
-    const section = lightEl(doc, 'div', 'light-section light-temp');
-    section.append(lightEl(doc, 'h3', 'light-section-title', 'Color temperature'));
-    const controls = lightEl(doc, 'div', 'light-control');
+    const section = el('div', 'light-section light-temp', undefined, doc);
+    section.append(el('h3', 'light-section-title', 'Color temperature', doc));
+    const controls = el('div', 'light-control', undefined, doc);
     const minus = lightButton(doc, 'step light-step', 'Decrease color temperature');
-    minus.append(lightEl(doc, 'span', 'step-sign', '-'));
-    const readout = lightEl(doc, 'span', 'light-readout');
+    minus.append(el('span', 'step-sign', '-', doc));
+    const readout = el('span', 'light-readout', undefined, doc);
     readout.setAttribute('role', 'status');
     readout.setAttribute('aria-live', 'polite');
     readout.setAttribute('aria-atomic', 'true');
     const plus = lightButton(doc, 'step light-step', 'Increase color temperature');
-    plus.append(lightEl(doc, 'span', 'step-sign', '+'));
+    plus.append(el('span', 'step-sign', '+', doc));
 
     const applyTemp = (delta) => {
       const state = readState();
@@ -373,12 +342,12 @@ export function createLightControlsPanel(options = /** @type {LightPanelOptions}
     controls.append(minus, readout, plus);
     actions.push(minus, plus);
 
-    const presets = lightEl(doc, 'div', 'light-presets');
+    const presets = el('div', 'light-presets', undefined, doc);
     for (const value of values) {
       const preset = lightButton(doc, 'light-preset', `Set color temperature ${value}K`);
       preset.dataset.value = String(value);
       preset.setAttribute('data-value', String(value));
-      preset.append(lightEl(doc, 'span', '', `${value}K`));
+      preset.append(el('span', '', `${value}K`, doc));
       preset.addEventListener('click', () => onAction({ kind: 'lightSet', id: device.id, on: true, temp: value, color: null }));
       presets.append(preset);
       tempPresets.push(preset);
@@ -392,15 +361,15 @@ export function createLightControlsPanel(options = /** @type {LightPanelOptions}
 
   const swatches = [];
   if (caps.color) {
-    const section = lightEl(doc, 'div', 'light-section light-color');
-    section.append(lightEl(doc, 'h3', 'light-section-title', 'Color'));
-    const row = lightEl(doc, 'div', 'color-swatches');
+    const section = el('div', 'light-section light-color', undefined, doc);
+    section.append(el('h3', 'light-section-title', 'Color', doc));
+    const row = el('div', 'color-swatches', undefined, doc);
     for (const swatch of COLOR_SWATCHES) {
       const button = lightButton(doc, 'color-swatch', swatch.name);
       button.dataset.color = swatch.hex;
       button.setAttribute('data-color', swatch.hex);
       button.setAttribute('aria-pressed', 'false');
-      const dot = lightEl(doc, 'span', 'color-dot');
+      const dot = el('span', 'color-dot', undefined, doc);
       dot.style.backgroundColor = swatch.hex;
       button.append(dot);
       button.addEventListener('click', () => onAction({ kind: 'lightSet', id: device.id, on: true, color: swatch.hex }));
@@ -413,13 +382,13 @@ export function createLightControlsPanel(options = /** @type {LightPanelOptions}
   }
 
   if (!caps.brightness && !caps.temp && !caps.color) {
-    panel.append(lightEl(doc, 'p', 'sync-note', 'This light supports on/off only.'));
+    panel.append(el('p', 'sync-note', 'This light supports on/off only.', doc));
   }
 
   const sync = (next) => {
     const state = next === undefined ? readState() : (next ?? {});
     title.textContent = state.displayName || device.name || '';
-    subtitle.textContent = [roomName, state.on ? 'On' : 'Off', lightStatus(state)].filter(Boolean).join(' · ');
+    subtitle.textContent = [roomName, state.on ? 'On' : 'Off', deviceStatus(state)].filter(Boolean).join(' · ');
 
     const on = Boolean(state.on);
     power.setAttribute('aria-pressed', String(on));
