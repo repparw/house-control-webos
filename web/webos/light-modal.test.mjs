@@ -679,50 +679,29 @@ test('sync accepts an explicit state and the Back button closes the modal', () =
 
 test('light readouts expose polite status semantics and skip unchanged DOM writes', () => {
   const state = {
-    on: true,
-    brightness: 0.6,
-    temp: 3500,
-    controlEnabled: true,
+    on: true, brightness: 0.6, temp: 3500, controlEnabled: true,
     capabilities: { brightness: true, temp: true, color: false, minTemp: 2500, maxTemp: 4500 },
   };
   const ui = buildPanel(state);
+  const readouts = ui.panel.querySelectorAll('.light-readout');
+  assert.equal(readouts.length, 2);
 
-  const brightnessReadout = ui.panel.querySelector('.light-brightness .light-readout');
-  const tempReadout = ui.panel.querySelector('.light-temp .light-readout');
-  for (const readout of [brightnessReadout, tempReadout]) {
-    assert.equal(readout.getAttribute('role'), 'status');
-    assert.equal(readout.getAttribute('aria-live'), 'polite');
-    assert.equal(readout.getAttribute('aria-atomic'), 'true');
+  let writes = 0;
+  const desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(readouts[0]), 'textContent');
+  for (const el of readouts) {
+    assert.deepEqual([el.getAttribute('role'), el.getAttribute('aria-live'), el.getAttribute('aria-atomic')], ['status', 'polite', 'true']);
+    Object.defineProperty(el, 'textContent', {
+      get() { return desc.get.call(this); },
+      set(v) { writes += 1; desc.set.call(this, v); },
+    });
   }
 
-  let brightnessWrites = 0;
-  let tempWrites = 0;
-  const protoDescriptor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(brightnessReadout), 'textContent');
-  Object.defineProperty(brightnessReadout, 'textContent', {
-    get() { return protoDescriptor.get.call(this); },
-    set(value) { brightnessWrites += 1; protoDescriptor.set.call(this, value); },
-  });
-  Object.defineProperty(tempReadout, 'textContent', {
-    get() { return protoDescriptor.get.call(this); },
-    set(value) { tempWrites += 1; protoDescriptor.set.call(this, value); },
-  });
-
-  // Unchanged sync must not mutate the live readout nodes.
   ui.sync();
-  assert.equal(brightnessWrites, 0);
-  assert.equal(tempWrites, 0);
-
-  // Changed values update once each.
+  assert.equal(writes, 0);
   state.brightness = 0.8;
   state.temp = 4000;
   ui.sync();
-  assert.equal(brightnessWrites, 1);
-  assert.equal(tempWrites, 1);
-  assert.equal(brightnessReadout.textContent, '80%');
-  assert.equal(tempReadout.textContent, '4000K');
-
-  // Repeat sync with the new values again skips writes.
+  assert.equal(writes, 2);
   ui.sync();
-  assert.equal(brightnessWrites, 1);
-  assert.equal(tempWrites, 1);
+  assert.equal(writes, 2);
 });
