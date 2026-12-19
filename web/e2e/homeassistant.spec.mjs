@@ -25,6 +25,16 @@ test('connects through the settings form and applies live state and commands', a
   expect(mock.calls).toEqual([
     { domain: 'light', service: 'turn_on', service_data: { entity_id: 'light.pieza' } },
   ]);
+
+  // Adjustable lights render an Adjust button that opens the modal; non-adjustable lights hide it.
+  const adjust = page.getByRole('button', { name: 'Adjust Pieza' });
+  await expect(adjust).toBeVisible();
+  await expect(page.locator('button[aria-label="Adjust Spare lamp"]')).toBeHidden();
+  await adjust.click();
+  await expect(page.locator('.light-modal')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.light-modal')).toBeHidden();
+
   expect(errors).toEqual([]);
   await mock.close();
 });

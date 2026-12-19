@@ -188,6 +188,13 @@ button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fi
 .appearance-option{font-weight:550;letter-spacing:.01em}
 .app-version{margin:.1rem 0 .6rem;font-size:.72rem;letter-spacing:.04em;color:var(--text-3);font-variant-numeric:tabular-nums}
 
+/* ---- Explicit light adjust trigger beside adjustable light rows ---- */
+.light-item{display:flex;align-items:stretch;gap:.45rem;margin:0 0 .5rem}
+.light-item .light-row{flex:1 1 auto;width:auto;min-width:0;margin:0}
+.light-adjust{flex:0 0 auto;min-width:2.6rem;min-height:2.6rem;width:2.6rem;padding:0;border-radius:1.05rem;background:var(--glass);border:1px solid var(--line);color:var(--text-2);will-change:transform}
+.pending .light-adjust{cursor:wait}
+@media(min-aspect-ratio:1/1){.light-adjust{border-radius:1.15rem}}
+
 /* ---- Long-press light controls: compact, remote-first, fits a 1080p TV without scrolling ---- */
 .light-modal{width:44rem;max-width:100%;max-height:88dvh;overflow:auto;padding:1.4rem 1.6rem 1.6rem;display:flex;flex-direction:column;gap:.9rem}
 .light-modal-header{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:1rem}

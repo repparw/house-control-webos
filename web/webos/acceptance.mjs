@@ -312,7 +312,8 @@ async function exercise({ send, events }, url, fixture) {
   await move('ArrowRight', 39, 'Ground room');
   await move('ArrowRight', 39, 'Upper room');
   await selectRoom('Upper room');
-  assert.equal(await evaluate('document.querySelectorAll("#device-list button").length'), 1);
+  assert.equal(await evaluate('document.querySelectorAll("#device-list .light-row").length'), 1);
+  assert.equal(await evaluate('document.querySelectorAll("#device-list .light-adjust:not([hidden])").length'), 1);
   await move('ArrowDown', 40, 'Lighting');
   await move('ArrowDown', 40, 'Lights off');
   await move('ArrowDown', 40, 'Upper lamp On');
@@ -367,6 +368,19 @@ async function exercise({ send, events }, url, fixture) {
       document.activeElement.matches('button.light-row:not([aria-label])') &&
       document.activeElement.innerText.replace(/\\s+/g, ' ').trim() === 'Upper lamp On'`,
   ));
+
+  // ArrowRight focuses the Adjust button; single Enter opens the modal and Back returns focus there.
+  await move('ArrowRight', 39, 'Adjust Upper lamp');
+  await press('Enter', 13);
+  await until('light modal opens on single Enter from Adjust button', () => evaluate(
+    `document.querySelector('.light-modal')?.checkVisibility() === true`,
+  ));
+  await press('BrowserBack', 461);
+  await until('light modal closes and restores Adjust button focus', () => evaluate(
+    `!document.querySelector('.light-modal') &&
+      document.activeElement.matches('button.light-adjust[aria-label="Adjust Upper lamp"]')`,
+  ));
+  await move('ArrowLeft', 37, 'Upper lamp On');
 
   // Back clears room focus while keeping the displayed floor. Compare identical
   // overview UI before and after changing floors to avoid mistaking a camera

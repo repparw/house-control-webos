@@ -356,6 +356,8 @@ test('shouldIgnoreDeviceRepeat drops held OK/Space on device controls only', () 
   const doc = createDocument();
   const row = doc.createElement('button');
   row.className = 'light-row';
+  const adjust = doc.createElement('button');
+  adjust.className = 'light-adjust';
   const power = doc.createElement('button');
   power.className = 'power';
   const step = doc.createElement('button');
@@ -366,7 +368,7 @@ test('shouldIgnoreDeviceRepeat drops held OK/Space on device controls only', () 
   allOff.id = 'all-off';
   const plain = doc.createElement('div');
 
-  for (const [name, element] of [['.light-row', row], ['.power', power], ['.step', step], ['.scene-button', scene], ['#all-off', allOff]]) {
+  for (const [name, element] of [['.light-row', row], ['.light-adjust', adjust], ['.power', power], ['.step', step], ['.scene-button', scene], ['#all-off', allOff]]) {
     assert.equal(shouldIgnoreDeviceRepeat(keyEvent('keydown', { key: 'Enter', repeat: true, target: element })), true, `${name} Enter`);
     assert.equal(shouldIgnoreDeviceRepeat(keyEvent('keydown', { key: ' ', repeat: true, target: element })), true, `${name} Space`);
     assert.equal(shouldIgnoreDeviceRepeat(keyEvent('keydown', { keyCode: 13, repeat: true, target: element })), true, `${name} keyCode 13`);
