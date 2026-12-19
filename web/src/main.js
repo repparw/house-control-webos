@@ -8,8 +8,8 @@ import { applyAppearance, getAppearanceMode, setAppearanceMode } from './webos-t
 import { attachLightRowInput } from './webos-light-modal.js';
 import { deviceStatus, el } from './webos-ui.js';
 import { createModalController } from './webos-modals.js';
-import { attachNavigation } from './webos-nav.js';
-import { createCameraControls } from './webos-camera-controls.js';
+import { attachNavigation, stepZoom } from './webos-nav.js';
+import { TV_RENDERER_OPTIONS } from './vendor/three/tv.js';
 
 const credentials = createHACredentialStore();
 const app = /** @type {HTMLElement} */ (document.querySelector('#app'));
@@ -24,7 +24,7 @@ const modes = { cool: 'Cooling', heat: 'Heating', auto: 'Auto', dry: 'Dry', fan:
 let config, bundle, world, resizeObserver, deviceKind = 'lights', room = 'all', online = false, busy = false, orbiting = false;
 let store = { state: { lights: {}, acs: {}, scene: null }, listeners: new Set(), on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); } };
 let lightNodes = new Map(), acNodes = new Map(), sceneNodes = new Map();
-let lightRowDetach = [], cameraControls = null;
+let lightRowDetach = [], cameraZoom = 1, cameraBar = null, zoomInBtn = null, zoomOutBtn = null;
 let toastTimer, reportedOperation;
 const appVersion = () => bundle?.appVersion || (typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '');
 // Small TV chips (2 GB, 4 cores) draw the 3D view at a lower internal resolution; the UI stays sharp.
@@ -49,8 +49,19 @@ async function command(action) {
   finally { busy = false; app.classList.remove('pending'); }
 }
 function roomName(id) { return config.rooms.find(r => r.id === id)?.name || ''; }
+function setCameraZoom(next, applyToWorld = true) {
+  const [min, max] = TV_RENDERER_OPTIONS.zoomRange;
+  const clamped = stepZoom(next, 0, TV_RENDERER_OPTIONS.zoomRange);
+  if (clamped !== cameraZoom) {
+    cameraZoom = clamped;
+    if (applyToWorld) world?.setZoom?.(cameraZoom);
+  }
+  if (zoomInBtn) zoomInBtn.disabled = cameraZoom <= min;
+  if (zoomOutBtn) zoomOutBtn.disabled = cameraZoom >= max;
+}
+function resetCameraView() { setCameraZoom(1, false); world?.resetView?.(); }
 function selectRoom(id) {
-  room = id; world?.focus(id === 'all' ? null : { kind: 'room', id }); cameraControls?.resetZoom();
+  room = id; world?.focus(id === 'all' ? null : { kind: 'room', id }); setCameraZoom(1, false);
   for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-room]'))) {
     const selected = b.dataset.room === id;
     b.classList.toggle('selected', selected);
@@ -178,9 +189,26 @@ function render() {
   const canvas = el('canvas'); canvas.id = 'world'; canvas.setAttribute('aria-label', 'Interactive 3D home model');
   const stageControls = el('div', 'stage-controls');
   const orbit = button('Explore in 3D', 'Rotate3d', () => setOrbiting(!orbiting, true), 'orbit-button'); orbit.id = 'orbit'; orbit.setAttribute('aria-expanded', 'false');
-  cameraControls = createCameraControls({ getWorld: () => world, createIcon: name => icon(name, 20) });
-  orbiting = false;
-  stageControls.append(orbit, cameraControls.element);
+  cameraBar = el('div', 'camera-controls'); cameraBar.setAttribute('role', 'group'); cameraBar.setAttribute('aria-label', '3D camera controls'); cameraBar.hidden = true;
+  /** @type {[string, string, () => void][]} */
+  const camDefs = [
+    ['Rotate left', 'ChevronLeft', () => world?.orbit?.(-4, 0)],
+    ['Rotate right', 'ChevronRight', () => world?.orbit?.(4, 0)],
+    ['Tilt up', 'ChevronUp', () => world?.orbit?.(0, 3)],
+    ['Tilt down', 'ChevronDown', () => world?.orbit?.(0, -3)],
+    ['Zoom in', 'Plus', () => setCameraZoom(cameraZoom - 0.1)],
+    ['Zoom out', 'Minus', () => setCameraZoom(cameraZoom + 0.1)],
+    ['Reset view', 'RotateCcw', resetCameraView],
+  ];
+  const camButtons = camDefs.map(([label, name, action]) => {
+    const b = el('button', 'camera-control-button'); b.type = 'button';
+    b.setAttribute('aria-label', label); b.title = label; b.append(icon(name, 20)); b.onclick = action;
+    return b;
+  });
+  [, , , , zoomInBtn, zoomOutBtn] = camButtons;
+  cameraBar.append(...camButtons);
+  orbiting = false; setCameraZoom(1, false);
+  stageControls.append(orbit, cameraBar);
   stage.append(canvas, caption, stageControls);
   const aside = el('aside', 'controls'); const heading = el('div', 'controls-heading'); const count = el('span'); count.id = 'device-count'; heading.append(el('h2', '', 'Devices'), count);
   const off = button('Lights off', 'Power', () => command({ kind: room === 'all' ? 'allLights' : 'room', ...(room === 'all' ? {} : { id: room }), on: false }), 'all-off'); off.id = 'all-off';
@@ -217,10 +245,10 @@ setInterval(tickClock, 15000);
 function setOrbiting(next, announce = false) {
   orbiting = Boolean(next);
   const orbitBtn = /** @type {HTMLElement | null} */ ($('#orbit'));
-  const wasInControls = Boolean(!orbiting && (cameraControls?.element.contains(document.activeElement) || !document.activeElement || document.activeElement === document.body));
+  const wasInControls = !orbiting && (cameraBar?.contains(document.activeElement) || !document.activeElement || document.activeElement === document.body);
   orbitBtn?.classList.toggle('active', orbiting);
   orbitBtn?.setAttribute('aria-expanded', String(orbiting));
-  cameraControls?.setOpen(orbiting);
+  if (cameraBar) cameraBar.hidden = !orbiting;
   if (wasInControls) orbitBtn?.focus({ preventScroll: true });
   if (announce) toast(orbiting ? 'Use arrow keys, +/-/0, or on-screen controls · Back to finish' : 'Remote navigation');
 }
@@ -234,7 +262,8 @@ attachNavigation({
   app, sceneNodes, selectRoom, closeModal: () => modals.closeModal(),
   get modal() { return modals.modal; }, get room() { return room; }, get deviceKind() { return deviceKind; },
   get orbiting() { return orbiting; }, set orbiting(value) { setOrbiting(value); }, get world() { return world; },
-  get cameraControls() { return cameraControls; },
+  zoomIn: () => setCameraZoom(cameraZoom - 0.1), zoomOut: () => setCameraZoom(cameraZoom + 0.1), resetView: resetCameraView,
+  get cameraControlsEl() { return cameraBar; },
 });
 function showSetup(error) {
   app.replaceChildren();

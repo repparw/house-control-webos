@@ -4,6 +4,18 @@ import { shouldIgnoreDeviceRepeat } from './webos-light-modal.js';
 import { isBackKey } from './webos-ui.js';
 
 /**
+ * Step and clamp a 3D camera zoom factor to two decimal places.
+ *
+ * @param {number} current
+ * @param {number} delta
+ * @param {readonly number[]} range
+ * @returns {number}
+ */
+export function stepZoom(current, delta, [min, max]) {
+  return Math.round(Math.min(max, Math.max(min, current + delta)) * 100) / 100;
+}
+
+/**
  * @typedef {object} NavigationState
  * @property {HTMLElement} app
  * @property {Map<string, HTMLButtonElement>} sceneNodes
@@ -12,7 +24,10 @@ import { isBackKey } from './webos-ui.js';
  * @property {string} deviceKind
  * @property {boolean} orbiting
  * @property {{ orbit: (dx: number, dy: number) => void } | null | undefined} world
- * @property {{ element: HTMLElement, zoomIn: () => void, zoomOut: () => void, resetView: () => void } | null} [cameraControls]
+ * @property {() => void} [zoomIn]
+ * @property {() => void} [zoomOut]
+ * @property {() => void} [resetView]
+ * @property {HTMLElement | null} [cameraControlsEl]
  * @property {() => void} closeModal
  * @property {(id: string) => void} selectRoom
  */
@@ -164,24 +179,16 @@ export function attachNavigation(state, options = {}) {
           event.key === 'ArrowLeft' ? -4 : event.key === 'ArrowRight' ? 4 : 0,
           event.key === 'ArrowUp' ? 3 : event.key === 'ArrowDown' ? -3 : 0,
         );
-        return;
-      }
-      if (event.key === '+' || event.key === '=') {
+      } else if (event.key === '+' || event.key === '=') {
         event.preventDefault();
-        state.cameraControls?.zoomIn();
-        return;
-      }
-      if (event.key === '-' || event.key === '_') {
+        state.zoomIn?.();
+      } else if (event.key === '-' || event.key === '_') {
         event.preventDefault();
-        state.cameraControls?.zoomOut();
-        return;
-      }
-      if (event.key === '0') {
+        state.zoomOut?.();
+      } else if (event.key === '0') {
         event.preventDefault();
-        state.cameraControls?.resetView();
-        return;
-      }
-      if (event.key === 'Enter' && !state.cameraControls?.element.contains(doc.activeElement)) {
+        state.resetView?.();
+      } else if (event.key === 'Enter' && !state.cameraControlsEl?.contains(doc.activeElement)) {
         event.preventDefault();
         back();
       }
