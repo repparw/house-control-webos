@@ -462,3 +462,31 @@ test('linked climate, AC sensor, and light events update affected devices and re
   assert.equal(current.state.lights.ha.pending, false);
   await webosAPI('/api/webos/ha/disconnect', {});
 });
+
+test('treats mixed-case hex colors as equal when diffing and confirming light commands', async () => {
+  const now = new Date().toISOString();
+  await install(plan(), [{
+    entity_id: 'light.ha',
+    state: 'on',
+    attributes: { supported_color_modes: ['rgb'], color_mode: 'rgb', rgb_color: [255, 136, 0] },
+    last_updated: now,
+  }]);
+  await connect();
+  const socket = FakeSocket.instances[0];
+
+  await webosAPI('/api/action', { kind: 'lightSet', id: 'ha', color: '#FF8800' });
+  await tick();
+  assert.equal(socket.sent.filter(message => message.type === 'call_service').length, 0);
+  assert.equal((await webosAPI('/api/webos/operation')).status, 'complete');
+
+  await webosAPI('/api/action', { kind: 'lightSet', id: 'ha', color: '#AA44CC' });
+  assert.equal(socket.sent.filter(message => message.type === 'call_service').length, 1);
+  FakeSocket.states[0].attributes.rgb_color = [170, 68, 204];
+  socket.emitState('light.ha', 'on');
+  await tick();
+  const current = await webosAPI('/api/home');
+  assert.equal(current.state.lights.ha.pending, false);
+  assert.equal(current.state.lights.ha.color, '#aa44cc');
+  assert.equal(current.operation.status, 'complete');
+  await webosAPI('/api/webos/ha/disconnect', {});
+});
