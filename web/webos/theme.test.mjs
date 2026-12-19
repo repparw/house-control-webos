@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -238,4 +239,30 @@ test('appearance selector renders, changes, and synchronizes', () => {
   selector.sync('auto');
   assert.deepEqual(options.children.map(button => button.getAttribute('aria-pressed')), ['false', 'false', 'true']);
   assert.deepEqual(options.children.map(button => button.classList.contains('selected')), [false, false, true]);
+});
+
+test('muted theme tokens meet contrast minimums and .about-link is not overridden', () => {
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  const block = selector => {
+    const match = new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css);
+    assert.ok(match, `Expected CSS block for ${selector}`);
+    return match[1];
+  };
+  const alpha = (rules, token) => {
+    const match = new RegExp(`${token}:\\s*rgba\\([^,]+,[^,]+,[^,]+,\\s*([\\d.]+)\\)`).exec(rules);
+    assert.ok(match, `Expected ${token} rgba() token`);
+    return Number(match[1]);
+  };
+
+  const oled = block(':root,:root[data-theme=oled],:root[data-theme=night]');
+  assert.match(oled, /--canvas:\s*#000000\b/);
+  assert.ok(alpha(oled, '--text-3') >= 0.56);
+  assert.ok(alpha(oled, '--text-2') > alpha(oled, '--text-3'));
+
+  const day = block(':root[data-theme=day]');
+  assert.ok(alpha(day, '--text-3') >= 0.65);
+  assert.ok(alpha(day, '--text-2') >= 0.76);
+  assert.ok(alpha(day, '--text-2') > alpha(day, '--text-3'));
+
+  assert.doesNotMatch(css, /\.about-links\s+li>span(?!:not\(\.about-link\))/);
 });

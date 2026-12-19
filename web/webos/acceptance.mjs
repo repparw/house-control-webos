@@ -85,6 +85,7 @@ const contentTypes = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
   '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png',
 };
+const requestedJs = new Set();
 const server = createServer(async (request, response) => {
   const path = request.url === '/' ? 'index.html' : request.url.slice(1);
   if (!/^[\w-]+(?:\/[\w-]+)*\.[\w]+$/.test(path)) {
@@ -93,6 +94,7 @@ const server = createServer(async (request, response) => {
   }
   try {
     const body = await readFile(new URL(path, dist));
+    if (path.endsWith('.js')) requestedJs.add(path);
     response.writeHead(200, {
       'Content-Type': contentTypes[extname(path)] ?? 'application/octet-stream',
       'Content-Security-Policy': "connect-src 'self'; default-src 'self' 'unsafe-inline' data:",
@@ -208,7 +210,7 @@ async function exercise({ send, events }, url, fixture) {
   );
   const focusIs = name => evaluate(
     `(document.activeElement.matches('button') &&
-      (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent.trim())) === ${JSON.stringify(name)}`,
+      (document.activeElement.getAttribute('aria-label') || document.activeElement.innerText.replace(/\\s+/g, ' ').trim())) === ${JSON.stringify(name)}`,
   );
   async function move(key, code, name) {
     await press(key, code);
@@ -299,10 +301,13 @@ async function exercise({ send, events }, url, fixture) {
       state.background === 'rgb(0, 0, 0)' && state.stored === 'oled';
   });
 
+  const jsBeforeAbout = requestedJs.size;
   await evaluate(`[...document.querySelectorAll('.sync-panel button')].find(button => button.textContent.trim() === 'About')?.click()`);
-  await until('packaged version in About', () => evaluate(
-    `document.querySelector('.info-panel .sync-description')?.textContent.includes(${JSON.stringify(`Version ${version} · `)})`,
-  ));
+  await until('packaged version and lazy QR canvas in About', async () =>
+    requestedJs.size > jsBeforeAbout && await evaluate(
+      `document.querySelector('.info-panel .sync-description')?.textContent.includes(${JSON.stringify(`Version ${version} · `)}) &&
+        (document.querySelector('.info-panel canvas.info-qr')?.width || 0) > 0`,
+    ));
   await evaluate('document.querySelector(\'.info-panel .back-button\').click()');
   await until('settings reopened after About', () => evaluate(
     `document.querySelector(${JSON.stringify(fileInput)})?.checkVisibility()`,
@@ -364,21 +369,23 @@ async function exercise({ send, events }, url, fixture) {
   assert.equal(await evaluate('document.querySelectorAll("#device-list button").length'), 1);
   await move('ArrowDown', 40, 'Lighting');
   await move('ArrowDown', 40, 'Lights off');
-  await move('ArrowDown', 40, 'Upper lamp, on');
+  await move('ArrowDown', 40, 'Upper lamp On');
   const lit = await settledFrame('lit upper room');
   // Held OK repeats must toggle once, not once per repeat.
   await keyDown('Enter', 13);
   for (let repeat = 0; repeat < 5; repeat++) await keyDown('Enter', 13, true);
   await keyUp('Enter', 13);
   await until('upper lamp off once after held OK repeats', () => evaluate(
-    `document.activeElement.matches('button[aria-label="Upper lamp, off"][aria-pressed="false"]') &&
+    `document.activeElement.matches('button.light-row:not([aria-label])[aria-pressed="false"]') &&
+      document.activeElement.innerText.replace(/\\s+/g, ' ').trim() === 'Upper lamp Off' &&
       window.__houseTV.state.lights['upper-light'].on === false`,
   ));
   const unlit = await settledFrame('unlit upper room');
   assert.ok(pixelDifference(lit, unlit) > 1, 'Turning off the upper lamp should visibly change its model');
   await press('Enter', 13);
   await until('upper lamp back on', () => evaluate(
-    'document.activeElement.matches(\'button[aria-label="Upper lamp, on"][aria-pressed="true"]\')',
+    `document.activeElement.matches('button.light-row:not([aria-label])[aria-pressed="true"]') &&
+      document.activeElement.innerText.replace(/\\s+/g, ' ').trim() === 'Upper lamp On'`,
   ));
 
   // A longer hold opens the compact light controls without toggling the lamp.
@@ -411,7 +418,8 @@ async function exercise({ send, events }, url, fixture) {
   await press('BrowserBack', 461);
   await until('light modal closes and restores row focus', () => evaluate(
     `!document.querySelector('.light-modal') &&
-      document.activeElement.matches('button[aria-label="Upper lamp, on"]')`,
+      document.activeElement.matches('button.light-row:not([aria-label])') &&
+      document.activeElement.innerText.replace(/\\s+/g, ' ').trim() === 'Upper lamp On'`,
   ));
 
   // Back clears room focus while keeping the displayed floor. Compare identical
@@ -423,7 +431,8 @@ async function exercise({ send, events }, url, fixture) {
   await move('ArrowRight', 39, 'Ground room');
   await selectRoom('Ground room');
   await until('ground lamp still on', () => evaluate(
-    'document.querySelector(\'button[aria-label="Ground lamp, on"][aria-pressed="true"]\')?.checkVisibility()',
+    `[...document.querySelectorAll('button.light-row:not([aria-label])[aria-pressed="true"]')]
+      .some(button => button.innerText.replace(/\\s+/g, ' ').trim() === 'Ground lamp On' && button.checkVisibility())`,
   ));
   await backToWholeHome();
   const restored = await settledFrame('restored ground-floor overview');

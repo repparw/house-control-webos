@@ -12,9 +12,6 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const MAX_LINES = 600;
-// Existing oversize modules are frozen at their current size. Lower a ceiling when a
-// refactor shrinks the file; never raise it.
-const LINE_CEILINGS = { 'src/webos.js': 1005 };
 const CREDENTIAL_MODULE = 'src/webos-credentials.js';
 const SECRET = /token|credential|secret|password|passwd|auth/i;
 const ANDROID_LEGACY = /\b(HouseTV|HouseWidget|sync-tv\.py|TV Bridge|Smart Life)\b/;
@@ -62,20 +59,17 @@ for (const file of sources) {
   const rawLines = text.split('\n');
   const lines = code(text).split('\n');
 
-  const ceiling = LINE_CEILINGS[file] ?? MAX_LINES;
   const count = rawLines.length - (text.endsWith('\n') ? 1 : 0);
-  if (count > ceiling) {
-    report(file, ceiling, 'max-lines', `${count} lines exceeds the ${ceiling}-line ceiling.`,
-      LINE_CEILINGS[file]
-        ? 'move code out of this file into a focused module instead of growing it.'
-        : `split the module below ${MAX_LINES} lines by responsibility.`);
+  if (count > MAX_LINES) {
+    report(file, MAX_LINES, 'max-lines', `${count} lines exceeds the ${MAX_LINES}-line ceiling.`,
+      `split the module below ${MAX_LINES} lines by responsibility.`);
   }
 
   lines.forEach((line, index) => {
     for (const dialog of line.matchAll(/(?:\b(?:window|globalThis|self)\s*\??\.\s*|(?<![\w$.]))(confirm|alert|prompt)\s*\(/g)) {
       if (/\bfunction\s+(confirm|alert|prompt)\b/.test(line)) break;
       report(file, index, 'no-blocking-dialog', `${dialog[1]}() blocks the webOS app and cannot be answered with the remote.`,
-        'use an in-app D-pad/pointer modal (see confirmImport in src/main.js).');
+        'use an in-app D-pad/pointer modal (see confirmImport in src/webos-modals.js).');
     }
 
     const original = rawLines[index].replace(/^\s*(\/\/|\*|\/\*).*/, '');

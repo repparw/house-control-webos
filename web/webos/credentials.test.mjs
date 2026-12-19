@@ -193,3 +193,32 @@ test('the fake Keymanager3 rejects parameters LG does not accept', () => {
     assert.rejects(platform.request('update', { handle: '1' }), /not used by the credential store/),
   ]);
 });
+
+test('load resolves before abort settles on success, but awaits abort on finish failure', async () => {
+  const platform = fakePlatform();
+  await createHACredentialStore(platform).save(credentials);
+
+  let releaseAbort;
+  let abortSettled = false;
+  let onAbort;
+  const request = (method, params) => method !== 'abort' ? platform.request(method, params) : new Promise(resolve => {
+    abortSettled = false;
+    releaseAbort = () => { abortSettled = true; resolve(platform.request(method, params)); };
+    onAbort?.();
+  });
+  const store = createHACredentialStore({ request, storage: platform.storage });
+
+  assert.deepEqual(await store.load(), normalized);
+  assert.equal(abortSettled, false);
+  releaseAbort();
+
+  platform.fail('finish');
+  const abortStarted = new Promise(resolve => { onAbort = resolve; });
+  let settledBeforeAbort = false;
+  const failing = store.load().catch(err => { settledBeforeAbort = !abortSettled; return err; });
+  await abortStarted;
+  assert.equal(abortSettled, false);
+  releaseAbort();
+  assert.match((await failing).message, /Protected Home Assistant storage is unavailable/);
+  assert.equal(settledBeforeAbort, false);
+});
