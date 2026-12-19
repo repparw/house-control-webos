@@ -4,16 +4,18 @@ import { expect, test } from '@playwright/test';
 import { gotoApp } from './helpers.mjs';
 
 test('gates TV scaling on viewport width and allows scrolling at 200% zoom', async ({ page }) => {
-  await page.setViewportSize({ width: 1920, height: 1080 });
   await gotoApp(page);
 
-  await expect(page.locator(':root')).toHaveCSS('font-size', '24px');
-  await expect(page.locator('body')).toHaveCSS('overflow', 'hidden');
-  expect(await page.evaluate(() => ({
-    appHeight: Math.round(document.querySelector('#app').getBoundingClientRect().height),
-    overflows: document.documentElement.scrollHeight > window.innerHeight
-      || document.documentElement.scrollWidth > window.innerWidth,
-  }))).toEqual({ appHeight: 1080, overflows: false });
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
+    await page.setViewportSize(viewport);
+    await expect(page.locator(':root')).toHaveCSS('font-size', '24px');
+    await expect(page.locator('body')).toHaveCSS('overflow', 'hidden');
+    expect(await page.evaluate(() => ({
+      appHeight: Math.round(document.querySelector('#app').getBoundingClientRect().height),
+      overflows: document.documentElement.scrollHeight > window.innerHeight
+        || document.documentElement.scrollWidth > window.innerWidth,
+    }))).toEqual({ appHeight: viewport.height, overflows: false });
+  }
 
   // 200% zoom on 1280x720 yields a 640x360 CSS viewport.
   await page.setViewportSize({ width: 640, height: 360 });
