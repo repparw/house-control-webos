@@ -30,11 +30,24 @@ const appVersion = () => bundle?.appVersion || (typeof __APP_VERSION__ === 'stri
 // Small TV chips (2 GB, 4 cores) draw the 3D view at a lower internal resolution; the UI stays sharp.
 const RES = (navigator.deviceMemory || 4) <= 2 || (navigator.hardwareConcurrency || 8) <= 4 ? 0.62 : 1;
 function toast(message) { const n = $('#toast'); if (!n) return; n.textContent = message; n.classList.add('visible'); clearTimeout(toastTimer); toastTimer = setTimeout(() => n.classList.remove('visible'), 4500); }
+function sameValue(a, b) {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+}
 function emit() { for (const fn of store.listeners) fn({ type: 'bulk', remote: true }); }
 function apply(next) {
-  bundle = next; online = Boolean(next.controlReady);
-  const changed = JSON.stringify(store.state) !== JSON.stringify(next.state);
-  store.state = structuredClone(next.state); if (changed) emit(); update();
+  const stateChanged = !sameValue(store.state, next.state);
+  const uiChanged = stateChanged
+    || online !== Boolean(next.controlReady)
+    || !sameValue(bundle?.connection, next.connection)
+    || !sameValue(bundle?.operation, next.operation);
+  bundle = next; online = Boolean(next.controlReady); store.state = next.state;
+  if (stateChanged) emit();
+  if (uiChanged) update();
   const op = next.operation;
   if (op?.finishedAt && op.failed && op.id !== reportedOperation) {
     reportedOperation = op.id;

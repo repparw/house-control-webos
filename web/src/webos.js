@@ -3,6 +3,9 @@ import {
   PLAN_KEY, STATE_KEY, storage, makeHome, setHome, loadHome,
   refreshDeviceState, refreshLinkedStates, updateConnectionStale, saveCachedState, planPreview,
 } from './webos-state.js';
+import {
+  snapshotDeviceState, deviceStateChanged, createStateCache,
+} from './webos-cache.js';
 import { reconcilePending, failAllPending, demoAction, liveAction } from './webos-commands.js';
 
 export class WebOSError extends Error {
@@ -13,6 +16,13 @@ export class WebOSError extends Error {
     this.details = details;
   }
 }
+
+const stateCache = createStateCache({
+  stateKey: STATE_KEY,
+  getStorage: storage,
+  getHome: () => runtime.home,
+  getPendingCommands: () => runtime.pendingCommands,
+});
 
 const runtime = {
   home: null,
@@ -27,12 +37,12 @@ const runtime = {
   reconnectAttempt: 0,
   foreground: true,
   operationCounter: 0,
-  saveScheduled: false,
   haStates: new Map(),
   pendingCommands: new Map(),
   supersededCommands: new Map(),
   operations: new Map(),
   WebOSError,
+  stateCache,
 };
 
 function setHAState(state) {
@@ -41,12 +51,17 @@ function setHAState(state) {
   if (!runtime.ha?.connected || !runtime.home) return; // The initial snapshot is applied once after authentication.
   const targets = runtime.entityLinks.get(state.entity_id);
   if (!targets) return;
+  const staleBefore = runtime.home.connection?.stale;
+  let changed = false;
   for (const { section, device, control } of targets) {
+    const deviceState = runtime.home.state[section][device.id];
+    const before = snapshotDeviceState(deviceState);
     refreshDeviceState(runtime, section, device, true);
     if (control) reconcilePending(runtime, `${section}:${device.id}`, state);
+    if (!changed && deviceStateChanged(before, deviceState)) changed = true;
   }
   updateConnectionStale(runtime);
-  saveCachedState(runtime);
+  if (changed || runtime.home.connection?.stale !== staleBefore) saveCachedState(runtime);
 }
 
 function setHASnapshot(states) {
@@ -176,6 +191,7 @@ function disconnectHA() {
   failAllPending(runtime, 'Home Assistant disconnected before the command was confirmed.');
   runtime.ha?.close(); runtime.ha = null; runtime.haAddress = '';
   if (runtime.home) setConnectionStatus('disconnected', 'Home Assistant is not connected');
+  stateCache.flush();
   return statusHA();
 }
 
@@ -194,7 +210,10 @@ function statusHA() {
 
 async function setForeground(visible) {
   const nextForeground = visible !== false;
-  if (nextForeground === runtime.foreground) return statusHA();
+  if (nextForeground === runtime.foreground) {
+    if (!runtime.foreground) stateCache.flush();
+    return statusHA();
+  }
   runtime.foreground = nextForeground;
   if (!runtime.foreground) {
     ++runtime.haGeneration;
@@ -202,6 +221,7 @@ async function setForeground(visible) {
     failAllPending(runtime, 'House Control closed before Home Assistant confirmed the command.');
     runtime.ha?.close(); runtime.ha = null; runtime.haAddress = '';
     setConnectionStatus('paused', 'House Control is in the background. Home Assistant is disconnected.');
+    stateCache.flush();
     return statusHA();
   }
   const generation = ++runtime.haGeneration;
@@ -239,6 +259,7 @@ async function importPlan(raw, confirmed) {
     catch (error) { refreshError = error?.message || 'Home Assistant states could not be refreshed.'; }
   }
   saveCachedState(runtime);
+  stateCache.flush();
   return { ok: true, imported: preview, refreshError, home: structuredClone(runtime.home) };
 }
 
@@ -282,6 +303,7 @@ export async function webosAPI(path, body) {
   }
   if (path === '/api/demo') {
     disconnectHA();
+    stateCache.cancel();
     try { storage()?.removeItem(PLAN_KEY); storage()?.removeItem(STATE_KEY); } catch { /* Ignore storage cleanup failures. */ }
     setHome(runtime, null, null); await loadHome(runtime);
     return { ok: true };
