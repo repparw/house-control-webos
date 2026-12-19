@@ -85,6 +85,7 @@ const contentTypes = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
   '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png',
 };
+const requestedJs = new Set();
 const server = createServer(async (request, response) => {
   const path = request.url === '/' ? 'index.html' : request.url.slice(1);
   if (!/^[\w-]+(?:\/[\w-]+)*\.[\w]+$/.test(path)) {
@@ -93,6 +94,7 @@ const server = createServer(async (request, response) => {
   }
   try {
     const body = await readFile(new URL(path, dist));
+    if (path.endsWith('.js')) requestedJs.add(path);
     response.writeHead(200, {
       'Content-Type': contentTypes[extname(path)] ?? 'application/octet-stream',
       'Content-Security-Policy': "connect-src 'self'; default-src 'self' 'unsafe-inline' data:",
@@ -299,10 +301,13 @@ async function exercise({ send, events }, url, fixture) {
       state.background === 'rgb(0, 0, 0)' && state.stored === 'oled';
   });
 
+  const jsBeforeAbout = requestedJs.size;
   await evaluate(`[...document.querySelectorAll('.sync-panel button')].find(button => button.textContent.trim() === 'About')?.click()`);
-  await until('packaged version in About', () => evaluate(
-    `document.querySelector('.info-panel .sync-description')?.textContent.includes(${JSON.stringify(`Version ${version} · `)})`,
-  ));
+  await until('packaged version and lazy QR canvas in About', async () =>
+    requestedJs.size > jsBeforeAbout && await evaluate(
+      `document.querySelector('.info-panel .sync-description')?.textContent.includes(${JSON.stringify(`Version ${version} · `)}) &&
+        (document.querySelector('.info-panel canvas.info-qr')?.width || 0) > 0`,
+    ));
   await evaluate('document.querySelector(\'.info-panel .back-button\').click()');
   await until('settings reopened after About', () => evaluate(
     `document.querySelector(${JSON.stringify(fileInput)})?.checkVisibility()`,

@@ -1,4 +1,4 @@
-import { linkOf } from '@house-control/visuals';
+import { linkOf } from '@house-control/visuals/config';
 import { HAConnection } from './webos-ha.js';
 import {
   PLAN_KEY, STATE_KEY, storage, makeHome, setHome, loadHome,

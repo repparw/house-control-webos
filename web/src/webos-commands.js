@@ -1,4 +1,4 @@
-import { linkOf } from '@house-control/visuals';
+import { linkOf } from '@house-control/visuals/config';
 import { haReading, haCalls, haStateTime } from './webos-ha.js';
 import { deviceLabel, validHAEntity, currentReading, refreshLinkedStates, saveCachedState } from './webos-state.js';
 

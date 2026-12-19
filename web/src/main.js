@@ -1,8 +1,7 @@
 import './style.css';
 import { createHACredentialStore } from './webos-credentials.js';
 import { createElement, House, Settings2, ChevronLeft, ChevronRight, Lightbulb, Power, Minus, Plus, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Info, HandHeart } from 'lucide';
-import { normalize } from '@house-control/visuals';
-import { createWorld } from './vendor/three/world.js';
+import { normalize } from '@house-control/visuals/config';
 import { api } from './api.js';
 import { applyAppearance, getAppearanceMode, setAppearanceMode } from './webos-theme.js';
 import { attachLightRowInput } from './webos-light-modal.js';
@@ -20,7 +19,8 @@ function button(label, name, action, cls = '') {
   if (name) b.append(icon(name)); if (label) b.append(el('span', '', label)); b.onclick = action; return b;
 }
 const modes = { cool: 'Cooling', heat: 'Heating', auto: 'Auto', dry: 'Dry', fan: 'Fan' };
-let config, bundle, world, resizeObserver, deviceKind = 'lights', room = 'all', online = false, busy = false, orbiting = false;
+let config, bundle, world = null, resizeObserver = null, deviceKind = 'lights', room = 'all', online = false, busy = false, orbiting = false;
+let worldMountId = 0, worldModulePromise = null, worldStatsTimer = null;
 let store = { state: { lights: {}, acs: {}, scene: null }, listeners: new Set(), on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); } };
 let lightNodes = new Map(), acNodes = new Map(), sceneNodes = new Map();
 let lightRowDetach = [];
@@ -157,8 +157,47 @@ function update() {
   modals.syncActiveLight(store.state.lights);
   $('#all-off').disabled = false;
 }
+function loadWorldModule() {
+  worldModulePromise ??= import('./vendor/three/world.js').catch(error => {
+    worldModulePromise = null;
+    throw error;
+  });
+  return worldModulePromise;
+}
+function disposeWorld() {
+  worldMountId += 1;
+  clearTimeout(worldStatsTimer);
+  worldStatsTimer = null;
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+  world?.dispose();
+  world = null;
+}
+async function mountWorld(canvas, stage, currentConfig) {
+  const mountId = ++worldMountId;
+  try {
+    const { createWorld } = await loadWorldModule();
+    if (mountId !== worldMountId || !canvas.isConnected) return;
+    const nextWorld = createWorld(canvas, currentConfig, store, { background: 'transparent', resolution: () => RES, onHover() {}, onPick(t) { if (!t) return; if (t.kind === 'room') selectRoom(t.id); if (t.kind === 'light') command({ kind: 'light', id: t.id, on: !store.state.lights[t.id].on }); if (t.kind === 'ac') { const d = config.acs.find(d => d.id === t.id); deviceKind = 'acs'; selectRoom(d.room); acNodes.get(t.id)?.power.focus(); } } });
+    if (mountId !== worldMountId || !canvas.isConnected) {
+      nextWorld.dispose();
+      return;
+    }
+    world = nextWorld;
+    if (room !== 'all') world.focus({ kind: 'room', id: room });
+    syncAppearance(true); world.setInsets(70, 30); world.setRunning(!document.hidden); world.intro();
+    clearTimeout(worldStatsTimer);
+    worldStatsTimer = setTimeout(() => console.info('TV_RENDER_STATS', JSON.stringify(world?.stats())), 6000);
+    resizeObserver?.disconnect(); resizeObserver = new ResizeObserver(() => world?.resize()); resizeObserver.observe(canvas);
+  } catch (error) {
+    if (mountId !== worldMountId || !stage.isConnected) return;
+    stage.append(el('div', 'render-error', '3D is unavailable on this device. You can still use the controls on the right.'));
+    console.error(error);
+  }
+}
 function sceneIcon(s) { return ({ sun: 'Sun', sofa: 'Sofa', film: 'Film', moon: 'Moon', door: 'DoorOpen' })[s.icon] || 'Sun'; }
 function render() {
+  disposeWorld();
   app.replaceChildren(); sceneNodes.clear();
   const header = el('header');
   const brand = el('div', 'brand'); const logo = el('span', 'logo'); logo.append(icon('House', 28));
@@ -197,14 +236,9 @@ function render() {
   const toastNode = el('div', 'toast'); toastNode.id = 'toast'; toastNode.setAttribute('role', 'status');
   app.append(header, layout, scenes, toastNode);
   renderDevices(); update(); tickClock();
-  try {
-    world = createWorld(canvas, config, store, { background: 'transparent', resolution: () => RES, onHover() {}, onPick(t) { if (!t) return; if (t.kind === 'room') selectRoom(t.id); if (t.kind === 'light') command({ kind: 'light', id: t.id, on: !store.state.lights[t.id].on }); if (t.kind === 'ac') { const d = config.acs.find(d => d.id === t.id); deviceKind = 'acs'; selectRoom(d.room); acNodes.get(t.id)?.power.focus(); } } });
-    syncAppearance(true); world.setInsets(70, 30); world.setRunning(true); world.intro();
-    setTimeout(() => console.info('TV_RENDER_STATS', JSON.stringify(world?.stats())), 6000);
-    resizeObserver?.disconnect(); resizeObserver = new ResizeObserver(() => world?.resize()); resizeObserver.observe(canvas);
-  } catch (error) { stage.append(el('div', 'render-error', '3D is unavailable on this device. You can still use the controls on the right.')); console.error(error); }
   requestAnimationFrame(() => /** @type {HTMLElement | null} */ (tabs.querySelector('button'))?.focus({ preventScroll: true }));
   window.__houseTV = { get config() { return config; }, get state() { return store.state; }, get online() { return online; }, get world() { return world; }, command, selectRoom };
+  mountWorld(canvas, stage, config);
 }
 let appearanceMode = getAppearanceMode();
 function syncAppearance(instant = false) { applyAppearance({ mode: appearanceMode, world, instant }); }
@@ -213,7 +247,7 @@ matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => s
 document.addEventListener('visibilitychange', () => { world?.setRunning(!document.hidden); if (!document.hidden) syncAppearance(); });
 function tickClock() { if ($('#clock')) $('#clock').textContent = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); }
 setInterval(tickClock, 15000);
-async function rebootHome() { modals.closeModal(); world?.dispose(); config = null; room = 'all'; await boot(); }
+async function rebootHome() { modals.closeModal(); disposeWorld(); config = null; room = 'all'; await boot(); }
 const modals = createModalController({
   credentials, icon, button, roomName, appVersion, command, toast, rebootHome,
   getLightState: id => store.state.lights[id], getAppearanceMode: () => appearanceMode,
@@ -225,6 +259,7 @@ attachNavigation({
   get orbiting() { return orbiting; }, set orbiting(value) { orbiting = value; }, get world() { return world; },
 });
 function showSetup(error) {
+  disposeWorld();
   app.replaceChildren();
   const box = el('div', 'setup');
   box.append(icon('House', 58), el('h1', '', 'House Control for webOS'), el('p', '', 'Could not load your home. Retry or open Settings to import a floor plan and connect Home Assistant.'), el('p', 'setup-error', error.message), button('Try again', 'RefreshCw', () => location.reload(), 'primary'));
