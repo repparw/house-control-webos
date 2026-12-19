@@ -3,6 +3,22 @@
 import { shouldIgnoreDeviceRepeat } from './webos-light-modal.js';
 import { isBackKey } from './webos-ui.js';
 
+const TEXT_INPUT_TYPES = new Set(['text', 'password', 'url', 'search', 'email', 'tel']);
+
+/**
+ * @param {KeyboardEvent} event
+ * @param {Element | null} activeElement
+ */
+function shouldYieldArrowKey(event, activeElement) {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return true;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return true;
+  if (!activeElement || activeElement.tagName !== 'INPUT') return false;
+  const input = /** @type {HTMLInputElement} */ (activeElement);
+  if (input.readOnly || input.disabled) return false;
+  return TEXT_INPUT_TYPES.has((input.type || 'text').toLowerCase())
+    && (event.key === 'ArrowLeft' || event.key === 'ArrowRight');
+}
+
 /**
  * @typedef {object} NavigationState
  * @property {HTMLElement} app
@@ -179,6 +195,7 @@ export function attachNavigation(state, options = {}) {
       return;
     }
     if (event.key.startsWith('Arrow')) {
+      if (shouldYieldArrowKey(event, doc.activeElement)) return;
       event.preventDefault();
       navigate(event.key);
     }

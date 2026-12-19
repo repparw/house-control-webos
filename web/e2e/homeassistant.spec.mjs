@@ -3,7 +3,7 @@
 // state flows into the device list, commands become HA service calls, and a
 // dropped socket moves devices to stale before the client reconnects.
 import { expect, test } from '@playwright/test';
-import { connectHomeAssistant, FIXTURE_TOKEN, gotoApp, importPlan, plan, planFile, startMockHA } from './helpers.mjs';
+import { connectHomeAssistant, FIXTURE_TOKEN, gotoApp, importPlan, openSettings, plan, planFile, startMockHA } from './helpers.mjs';
 import { MockHomeAssistant } from './mock-ha.mjs';
 
 test('connects through the settings form and applies live state and commands', async ({ page }) => {
@@ -84,4 +84,24 @@ test('qualifies air conditioner button labels with unit names and refreshes on H
     'Bedroom AC power', 'Lower Bedroom AC temperature', 'Raise Bedroom AC temperature',
   ]);
   await mock.close();
+});
+
+test('yields horizontal arrows for caret editing while keeping ArrowDown navigation in settings', async ({ page }) => {
+  await gotoApp(page);
+  await openSettings(page);
+
+  const urlInput = page.locator('.login-form input[type="text"]');
+  const tokenInput = page.locator('.login-form input[type="password"]');
+
+  await urlInput.fill('http://ha.local:8123');
+  await page.keyboard.press('ArrowLeft');
+  await expect(urlInput).toBeFocused();
+  expect(await urlInput.evaluate(el => el.selectionStart)).toBe(19);
+
+  await page.keyboard.press('ArrowRight');
+  await expect(urlInput).toBeFocused();
+  expect(await urlInput.evaluate(el => el.selectionStart)).toBe(20);
+
+  await page.keyboard.press('ArrowDown');
+  await expect(tokenInput).toBeFocused();
 });
