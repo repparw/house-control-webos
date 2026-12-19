@@ -66,9 +66,9 @@ button:focus-visible svg{color:var(--ink)!important}
    silver silk by day (main.js/webos-theme set html[data-theme]). Bigger type for the sofa, fewer elements:
    the rooms share the header, the stats are one line under the title, no footer. Focus is the opposite
    tone of the page: white at night, near-black by day. ---- */
-:root,:root[data-theme=oled],:root[data-theme=night]{--text:#f0f0f3;--text-2:rgba(240,240,243,.66);--text-3:rgba(240,240,243,.45);--glass:rgba(255,255,255,.045);--glass-2:rgba(255,255,255,.11);--line:rgba(255,255,255,.08);--control-surface:rgba(255,255,255,.08);--control-border:rgba(255,255,255,.42);--icon-muted:rgba(240,240,243,.62);--toggle-track-off:#666c78;--toggle-knob-off:#ffffff;--toggle-track-on:#34c759;--toggle-knob-on:#0b120e;--panel:#0a0a0c;--well:rgba(255,255,255,.03);--solid:#0f0f12;--fbg:#f5f5f7;--fink:#000000;--ring:rgba(255,255,255,.28);--warm:#ffc46b;--warm-bg:rgba(255,196,107,.16);--green:#34c759;--amber:#f0a94a;--canvas:#000000;
+:root,:root[data-theme=oled],:root[data-theme=night]{--text:#f0f0f3;--text-2:rgba(240,240,243,.66);--text-3:rgba(240,240,243,.45);--glass:rgba(255,255,255,.045);--glass-2:rgba(255,255,255,.11);--line:rgba(255,255,255,.08);--panel:#0a0a0c;--well:rgba(255,255,255,.03);--solid:#0f0f12;--fbg:#f5f5f7;--fink:#000000;--ring:rgba(255,255,255,.28);--warm:#ffc46b;--warm-bg:rgba(255,196,107,.16);--green:#34c759;--amber:#f0a94a;--canvas:#000000;
   --backdrop:#000000;--scrim:rgba(0,0,0,.86)}
-:root[data-theme=day]{--text:#1d1d1f;--text-2:rgba(29,29,31,.66);--text-3:rgba(29,29,31,.46);--glass:rgba(255,255,255,.56);--glass-2:rgba(255,255,255,.92);--line:rgba(0,0,0,.06);--control-surface:rgba(255,255,255,.80);--control-border:rgba(29,29,31,.58);--icon-muted:rgba(29,29,31,.64);--toggle-track-off:#666c78;--toggle-knob-off:#ffffff;--toggle-track-on:#1b7f36;--toggle-knob-on:#ffffff;--panel:rgba(255,255,255,.4);--well:rgba(0,0,0,.05);--solid:#f5f5f7;--fbg:#1d1d1f;--fink:#fff;--ring:rgba(0,0,0,.14);--warm:#b8690a;--warm-bg:rgba(255,190,90,.24);--amber:#c27a12;--canvas:#e9eaed;
+:root[data-theme=day]{--text:#1d1d1f;--text-2:rgba(29,29,31,.66);--text-3:rgba(29,29,31,.46);--glass:rgba(255,255,255,.56);--glass-2:rgba(255,255,255,.92);--line:rgba(0,0,0,.06);--panel:rgba(255,255,255,.4);--well:rgba(0,0,0,.05);--solid:#f5f5f7;--fbg:#1d1d1f;--fink:#fff;--ring:rgba(0,0,0,.14);--warm:#b8690a;--warm-bg:rgba(255,190,90,.24);--amber:#c27a12;--canvas:#e9eaed;
   --backdrop:linear-gradient(90deg,rgba(246,246,248,.66),rgba(246,246,248,.12) 55%,rgba(246,246,248,.34)),url(/silk-day.jpg) center/cover no-repeat,#e9eaed;--scrim:rgba(236,236,240,.8);color-scheme:light}
 :root{color:var(--text);background:var(--backdrop);background-color:var(--canvas)}
 body{background:var(--backdrop);background-color:var(--canvas);color:var(--text)}
@@ -76,6 +76,9 @@ body{background:var(--backdrop);background-color:var(--canvas);color:var(--text)
 :root[data-theme=oled],:root[data-theme=night]{background-color:#000}
 :root[data-theme=oled] body,:root[data-theme=night] body{background-color:#000}
 :root[data-theme=day],:root[data-theme=day] body{background-color:#e9eaed}
+/* Semantic non-text contrast tokens (kept separate from base :root tokens). */
+:root,:root[data-theme=oled],:root[data-theme=night]{--control-surface:rgba(255,255,255,.06);--control-border:rgba(255,255,255,.14);--control-border-active:rgba(255,255,255,.42);--input-border:rgba(255,255,255,.38);--icon-muted:rgba(240,240,243,.62);--toggle-track-off:#666c78;--toggle-knob-off:#ffffff;--toggle-track-on:#34c759;--toggle-knob-on:#0b120e}
+:root[data-theme=day]{--control-surface:rgba(255,255,255,.80);--control-border:rgba(29,29,31,.58);--control-border-active:rgba(29,29,31,.72);--input-border:rgba(29,29,31,.58);--icon-muted:rgba(29,29,31,.64);--toggle-track-off:#666c78;--toggle-knob-off:#ffffff;--toggle-track-on:#1b7f36;--toggle-knob-on:#ffffff}
 #status,#status.offline{display:inline-flex;align-items:center;gap:.5rem;width:max-content;background:var(--glass);color:var(--text-2);padding:.4rem .8rem;border-radius:1rem;font-size:.72rem;margin:.9rem 0 0}
 #status:before{background:var(--green);box-shadow:none}#status.offline:before{background:var(--amber)}
 .logo{background:var(--glass);border:1px solid var(--line);color:var(--text)}
@@ -102,6 +105,7 @@ body{background:var(--backdrop);background-color:var(--canvas);color:var(--text)
 .scene-button{background:var(--control-surface);border:1px solid var(--control-border);color:var(--text)}
 .scene-button.active{background:var(--warm-bg);border-color:var(--warm);color:var(--text)}.scene-button.active svg{color:var(--warm)}
 .empty{color:var(--text-3)}
+:is(.sync-button,.orbit-button,.all-off,.step,.power,.scene-button,.secondary,.light-preset):not(.active,[aria-pressed="true"]):is(:hover,:active){border-color:var(--control-border-active)}
 button:focus-visible{background:var(--fbg)!important;color:var(--fink)!important;box-shadow:0 .5rem 1.5rem rgba(0,0,0,.26),0 0 0 .14rem var(--ring)}
 button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fink)!important}
 .light-row:focus-visible .light-title small{color:var(--fink);opacity:.62}
@@ -114,7 +118,7 @@ button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fi
 .back-button{color:var(--text-2)}.sync-description,.sync-content p,.setup p{color:var(--text-2)}.sync-note,.standalone-content>.sync-note,.sync-content .sync-note,.import-row,.donation-network,.about-links li>span{color:var(--text-3)}
 .sync-state{color:var(--text-2);border-top-color:var(--line)}
 .primary{background:var(--fbg);color:var(--fink)}.secondary{background:var(--control-surface);border:1px solid var(--control-border);color:var(--text)}
-.login-form label{color:var(--text-2)}.login-form input{background:var(--control-surface);border:1px solid var(--control-border);color:var(--text)}.login-form input:focus{outline:3px solid var(--text)}
+.login-form label{color:var(--text-2)}.login-form input{background:var(--control-surface);border:1px solid var(--input-border);color:var(--text)}.login-form input:focus{outline:3px solid var(--text)}
 .donation{background:var(--glass);border:1px solid var(--line)}.donation-address,.about-link{color:var(--text)}.donation:focus-visible{outline:.2rem solid var(--text)}
 .render-error{background:var(--solid);border-color:var(--line)}
 .setup-error,.setup .setup-error{color:var(--amber)}
