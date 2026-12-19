@@ -175,6 +175,27 @@ test('rejects commands when the socket closes', async () => {
   assert.equal(client.connected, false);
 });
 
+test('batches snapshots through onSnapshot while keeping live events on onState', async () => {
+  const events = [], snapshots = [];
+  const client = new HAConnection(FakeSocket);
+  await client.connect('192.168.0.20', 'a'.repeat(40), s => events.push(s), () => {}, m => snapshots.push(new Map(m)));
+  assert.equal(snapshots.length, 1);
+  assert.equal(events.length, 0);
+  assert.equal(snapshots[0].size, 2);
+
+  await client.snapshot();
+  assert.equal(snapshots.length, 2);
+  assert.equal(events.length, 0);
+
+  FakeSocket.last.emit({
+    type: 'event', id: client.subscriptionId,
+    event: { data: { entity_id: 'switch.plug', new_state: { entity_id: 'switch.plug', state: 'on', attributes: {} } } },
+  });
+  assert.equal(events.length, 1);
+  assert.equal(events[0].entity_id, 'switch.plug');
+  client.close();
+});
+
 test('pipelines get_states before subscribe_events resolves and reconciles racing events', async () => {
   let subId, subscribed = false, pipelined = false;
   class PipelinedSocket extends FakeSocket {

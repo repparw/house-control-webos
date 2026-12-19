@@ -48,6 +48,8 @@ export class HAConnection {
     /** @type {(state: any) => void} */
     this.onState = () => {};
     this.onDisconnect = () => {};
+    /** @type {((states: Map<string, any>) => void) | null} */
+    this.onSnapshot = null;
     this.subscriptionId = null;
     this.staged = null;
     this.stagedTimes = new Map();
@@ -56,13 +58,14 @@ export class HAConnection {
     this.requestTimeout = Number.isFinite(options.requestTimeout) ? options.requestTimeout : REQUEST_TIMEOUT;
   }
 
-  async connect(address, token, onState, onDisconnect = () => {}) {
+  async connect(address, token, onState, onDisconnect = () => {}, onSnapshot = null) {
     const url = haURL(address);
     if (typeof token !== 'string' || !/^[A-Za-z0-9._-]{20,2048}$/.test(token.trim()))
       throw new Error('Enter a Home Assistant long-lived access token.');
     this.close();
     this.onState = onState;
     this.onDisconnect = onDisconnect;
+    this.onSnapshot = typeof onSnapshot === 'function' ? onSnapshot : null;
     this.nextId = 0;
     this.connected = false;
     this.stateTimes.clear();
@@ -178,8 +181,9 @@ export class HAConnection {
       if (time !== null) this.stateTimes.set(id, time);
       else this.stateTimes.delete(id);
       this.states.set(id, state);
-      this.onState(state);
+      if (!this.onSnapshot) this.onState(state);
     }
+    if (this.onSnapshot) this.onSnapshot(latest);
     return states;
   }
 
