@@ -118,13 +118,16 @@ export function createHACredentialStore({ request = requestKeymanager, storage }
     const started = await request('begin', { name: KEY, params });
     const { handle } = started;
     if (typeof handle !== 'string' || !/^\d+$/.test(handle)) throw unavailable();
+    let output;
     try {
-      const { output } = await request('finish', { handle, data });
-      return { output, iv: started.iv };
-    } finally {
-      // LG requires abort after begin. A completed handle may already be invalid.
+      ({ output } = await request('finish', { handle, data }));
+    } catch (error) {
       await request('abort', { handle }).catch(() => {});
+      throw error;
     }
+    // LG requires abort after begin. A completed handle may already be invalid.
+    request('abort', { handle }).catch(() => {});
+    return { output, iv: started.iv };
   }
 
   async function open(envelope) {
