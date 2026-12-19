@@ -1,6 +1,6 @@
 import './style.css';
 import { createHACredentialStore } from './webos-credentials.js';
-import { createElement, House, Settings2, ChevronLeft, ChevronRight, Lightbulb, Power, Minus, Plus, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Info, HandHeart } from 'lucide';
+import { createElement, House, Settings2, SlidersHorizontal, ChevronLeft, ChevronRight, Lightbulb, Power, Minus, Plus, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Info, HandHeart } from 'lucide';
 import { normalize } from '@house-control/visuals/config';
 import { api } from './api.js';
 import { applyAppearance, getAppearanceMode, setAppearanceMode } from './webos-theme.js';
@@ -13,7 +13,7 @@ import { TV_RENDERER_OPTIONS } from './vendor/three/tv.js';
 const credentials = createHACredentialStore();
 const app = /** @type {HTMLElement} */ (document.querySelector('#app'));
 const $ = (s) => document.querySelector(s);
-const icons = { House, Settings2, Lightbulb, Power, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Minus, Plus, ChevronLeft, ChevronRight, Info, HandHeart };
+const icons = { House, Settings2, SlidersHorizontal, Lightbulb, Power, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Minus, Plus, ChevronLeft, ChevronRight, Info, HandHeart };
 function icon(name, size = 24) { return createElement(icons[name] || House, { width: size, height: size, 'stroke-width': 1.65 }); }
 function button(label, name, action, cls = '') {
   const b = el('button', cls); b.type = 'button'; b.setAttribute('aria-label', label);
@@ -97,19 +97,26 @@ function renderDevices() {
     card.append(top, dial, info); list.append(card); acNodes.set(d.id, { card, power, name, target, mode, current, minus, plus });
   }
   for (const d of lights) {
+    const item = el('div', 'light-item');
     const b = el('button', 'light-row'); b.type = 'button';
     const lamp = el('span', 'light-icon'); lamp.append(icon('Lightbulb'));
     const title = el('span', 'light-title'); const name = el('strong', '', d.name); const detail = el('small'); title.append(name, detail);
     const toggle = el('span', 'toggle'); toggle.append(el('i'));
     b.append(lamp, title, toggle);
+    const adjust = el('button', 'light-adjust'); adjust.type = 'button';
+    adjust.setAttribute('aria-haspopup', 'dialog');
+    adjust.setAttribute('aria-label', `Adjust ${d.name}`);
+    adjust.append(icon('SlidersHorizontal'));
+    adjust.onclick = () => modals.openLightModal(d);
     lightRowDetach.push(attachLightRowInput(b, {
       onToggle: () => command({ kind: 'light', id: d.id, on: !store.state.lights[d.id].on }),
       onLongPress: () => modals.openLightModal(d),
     }));
     // On small TV chips the 3D lamp highlight would redraw the model on every move; keep focus instant there.
-    b.onfocus = () => { const u = world?.lights.get(d.id); if (u && RES === 1) { u.hoverGoal = 1; world.setRunning(true); } };
-    b.onblur = () => { const u = world?.lights.get(d.id); if (u && RES === 1) { u.hoverGoal = 0; world.setRunning(true); } };
-    list.append(b); lightNodes.set(d.id, { b, detail, name, lamp });
+    const hover = goal => () => { const u = world?.lights.get(d.id); if (u && RES === 1) { u.hoverGoal = goal; world.setRunning(true); } };
+    b.onfocus = adjust.onfocus = hover(1);
+    b.onblur = adjust.onblur = hover(0);
+    item.append(b, adjust); list.append(item); lightNodes.set(d.id, { b, adjust, detail, name, lamp });
   }
 }
 function update() {
@@ -144,6 +151,10 @@ function update() {
     const status = deviceStatus(s);
     if (status) n.detail.textContent += ' · ' + status;
     n.b.disabled = !s.controlEnabled;
+    const c = s.capabilities;
+    n.adjust.hidden = !(c?.brightness || c?.temp || c?.color);
+    n.adjust.disabled = !s.controlEnabled;
+    n.adjust.setAttribute('aria-label', `Adjust ${name}`);
   }
   for (const [id, n] of acNodes) {
     const s = store.state.acs[id]; if (!s) continue;

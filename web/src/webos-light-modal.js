@@ -9,7 +9,7 @@ import { deviceStatus, el, isBackKey } from './webos-ui.js';
 
 export const LONG_PRESS_MS = 450;
 
-const DEVICE_CONTROL_SELECTOR = '.light-row, .power, .step, .scene-button, #all-off';
+const DEVICE_CONTROL_SELECTOR = '.light-row, .light-adjust, .power, .step, .scene-button, #all-off';
 const DEFAULT_CAPABILITIES = { brightness: false, temp: false, color: false, minTemp: 2200, maxTemp: 6500 };
 const BRIGHTNESS_STEP = 0.1;
 const BRIGHTNESS_MIN = 0.05;
