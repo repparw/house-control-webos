@@ -235,9 +235,12 @@ async function boot() {
   } catch (error) { console.warn('TV_BOOT', error.message); showSetup(error); }
 }
 window.addEventListener('weboshomechange', async () => { const next = await api('/api/home'); if (config && next.revision === bundle?.revision) apply(next); });
+const savedCredentials = credentials.load();
+savedCredentials.catch(() => {});
 boot().then(async () => {
+  if (!config) return;
   try {
-    const saved = await credentials.load();
-    if (saved) { await api('/api/webos/ha/connect', saved); apply(await api('/api/home')); }
+    const saved = await savedCredentials;
+    if (saved) await api('/api/webos/ha/connect', saved);
   } catch { toast('Could not restore the Home Assistant connection. Open Settings.'); }
 });
