@@ -1,30 +1,18 @@
 import { normalize, linkOf } from '@house-control/visuals/config';
 import { haReading, haLightCapabilities, isHAControlEntity } from './webos-ha.js';
+import {
+  LIGHT_STATE_KEYS,
+  AC_STATE_KEYS,
+  fingerprint,
+  copyStateFields,
+  restoreCachedState as restoreCachedStateInto,
+} from './webos-cache.js';
 
 export const PLAN_KEY = 'house-control:webos:demo:v1';
 export const STATE_KEY = 'house-control:webos:state:v1';
-const LIGHT_STATE_KEYS = ['on', 'brightness', 'temp', 'color', 'capabilities'];
-const AC_STATE_KEYS = ['on', 'target', 'mode', 'fan', 'roomTemp'];
 
 export function storage() {
   try { return globalThis.localStorage || null; } catch { return null; }
-}
-
-export function fingerprint(value) {
-  const text = JSON.stringify(value);
-  let hash = 2166136261;
-  for (let i = 0; i < text.length; i++) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(16);
-}
-
-function copyStateFields(target, source, keys) {
-  if (!source) return;
-  for (const key of keys) {
-    if (Object.hasOwn(source, key) && source[key] !== undefined) target[key] = structuredClone(source[key]);
-  }
 }
 
 export function validHAEntity(section, entityId) {
@@ -141,36 +129,12 @@ export function makeHome(runtime, plan, options = {}) {
   return { home: next, config };
 }
 
-function readCachedState() {
-  try {
-    const raw = storage()?.getItem(STATE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch { return null; }
-}
-
 export function restoreCachedState(runtime) {
-  const cached = readCachedState();
-  if (!cached || fingerprint(cached.plan) !== fingerprint(runtime.home.plan)) return;
-  let oldConfig;
-  try { oldConfig = normalize(cached.plan); } catch { return; }
-  carryOverDeviceState(runtime.home.state, runtime.config, oldConfig, cached.state);
+  return restoreCachedStateInto(runtime.home, storage(), STATE_KEY);
 }
 
 export function saveCachedState(runtime) {
-  if (!runtime.home || runtime.saveScheduled) return;
-  runtime.saveScheduled = true;
-  queueMicrotask(() => {
-    runtime.saveScheduled = false;
-    if (!runtime.home) return;
-    globalThis.window?.dispatchEvent(new Event('weboshomechange'));
-    try {
-      const state = structuredClone(runtime.home.state);
-      for (const pending of runtime.pendingCommands.values()) {
-        Object.assign(state[pending.section][pending.id], pending.authority);
-      }
-      storage()?.setItem(STATE_KEY, JSON.stringify({ version: 1, plan: runtime.home.plan, state }));
-    } catch { /* Presentation caching is best effort. */ }
-  });
+  runtime.stateCache.schedule();
 }
 
 export async function loadHome(runtime) {
