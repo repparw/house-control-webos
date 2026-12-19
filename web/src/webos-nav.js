@@ -171,7 +171,9 @@ export function attachNavigation(state, options = {}) {
     }
     if (state.orbiting) {
       state.orbiting = false;
-      $('#orbit')?.classList.remove('active');
+      const orbit = $('#orbit');
+      orbit?.classList.remove('active');
+      orbit?.setAttribute('aria-pressed', 'false');
       return true;
     }
     if (state.room !== 'all') {
