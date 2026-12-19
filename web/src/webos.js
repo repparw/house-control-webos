@@ -1,8 +1,7 @@
-import { linkOf } from '@house-control/visuals/config';
 import { HAConnection } from './webos-ha.js';
 import {
   PLAN_KEY, STATE_KEY, storage, makeHome, setHome, loadHome,
-  refreshLinkedStates, saveCachedState, planPreview,
+  refreshDeviceState, refreshLinkedStates, updateConnectionStale, saveCachedState, planPreview,
 } from './webos-state.js';
 import { reconcilePending, failAllPending, demoAction, liveAction } from './webos-commands.js';
 
@@ -18,6 +17,8 @@ export class WebOSError extends Error {
 const runtime = {
   home: null,
   config: null,
+  /** @type {Map<string, Array<{ section: 'lights' | 'acs', device: any, control: boolean }>>} */
+  entityLinks: new Map(),
   ha: null,
   haAddress: '',
   haCredentials: null,
@@ -37,12 +38,26 @@ const runtime = {
 function setHAState(state) {
   if (!state?.entity_id) return;
   runtime.haStates.set(state.entity_id, state);
-  if (!runtime.ha?.connected || !runtime.config) return; // The initial snapshot is applied once after authentication.
+  if (!runtime.ha?.connected || !runtime.home) return; // The initial snapshot is applied once after authentication.
+  const targets = runtime.entityLinks.get(state.entity_id);
+  if (!targets) return;
+  for (const { section, device, control } of targets) {
+    refreshDeviceState(runtime, section, device, true);
+    if (control) reconcilePending(runtime, `${section}:${device.id}`, state);
+  }
+  updateConnectionStale(runtime);
+  saveCachedState(runtime);
+}
+
+function setHASnapshot(states) {
+  for (const [id, state] of states) {
+    if (state?.entity_id) runtime.haStates.set(id, state);
+  }
+  if (!runtime.ha?.connected || !runtime.home) return;
   refreshLinkedStates(runtime, true);
-  for (const [section, devices] of [['lights', runtime.config.lights], ['acs', runtime.config.acs]]) {
-    for (const device of devices) {
-      if (linkOf(device)?.id === state.entity_id) reconcilePending(runtime, `${section}:${device.id}`, state);
-    }
+  for (const pending of [...runtime.pendingCommands.values()]) {
+    const entity = pending.entityId ? states.get(pending.entityId) : null;
+    if (entity) reconcilePending(runtime, pending.key, entity);
   }
   saveCachedState(runtime);
 }
@@ -114,6 +129,8 @@ async function startHA(generation) {
       failAllPending(runtime, 'Home Assistant disconnected before the command was confirmed.');
       setConnectionStatus('offline', 'Home Assistant disconnected. Reconnecting.', 'Home Assistant disconnected.');
       queueReconnect(generation);
+    }, states => {
+      if (runtime.ha === client && generation === runtime.haGeneration) setHASnapshot(states);
     });
   } catch (error) {
     client.close();

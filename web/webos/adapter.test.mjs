@@ -77,7 +77,7 @@ class FakeSocket {
     }
   }
 
-  emitState(entityId, state, timestamp = new Date().toISOString()) {
+  emitState(entityId, state, timestamp = new Date().toISOString(), attributes = null) {
     const current = FakeSocket.states.find(item => item.entity_id === entityId);
     this.emit({
       type: 'event',
@@ -86,7 +86,7 @@ class FakeSocket {
         event_type: 'state_changed',
         data: {
           entity_id: entityId,
-          new_state: { entity_id: entityId, state, attributes: structuredClone(current?.attributes || {}), last_updated: timestamp },
+          new_state: { entity_id: entityId, state, attributes: structuredClone(attributes ?? current?.attributes ?? {}), last_updated: timestamp },
         },
       },
     });
@@ -398,6 +398,68 @@ test('publishes light capabilities, the app version and the supported temperatur
   await webosAPI('/api/action', { kind: 'lightSet', id: 'ha', temp: 2000 });
   await assert.rejects(webosAPI('/api/action', { kind: 'lightSet', id: 'ha', temp: 1900 }), /Invalid colour temperature/);
   await assert.rejects(webosAPI('/api/action', { kind: 'lightSet', id: 'ha', temp: Number.NaN }), /Invalid colour temperature/);
+  await webosAPI('/api/webos/ha/disconnect', {});
+});
+
+test('unrelated state_changed events do not dispatch weboshomechange or write localStorage', async () => {
+  await install();
+  await connect();
+  await tick();
+
+  let homeChanges = 0, storageWrites = 0;
+  const previousWindow = globalThis.window;
+  const originalSetItem = globalThis.localStorage.setItem;
+  globalThis.window = /** @type {any} */ ({ dispatchEvent: event => { if (event?.type === 'weboshomechange') homeChanges++; } });
+  globalThis.localStorage.setItem = (k, v) => { storageWrites++; return originalSetItem(k, v); };
+  try {
+    for (let i = 0; i < 25; i++) FakeSocket.instances[0].emitState(`sensor.unrelated_${i}`, String(i));
+    await tick();
+    assert.equal(homeChanges, 0);
+    assert.equal(storageWrites, 0);
+  } finally {
+    globalThis.window = previousWindow;
+    globalThis.localStorage.setItem = originalSetItem;
+    await webosAPI('/api/webos/ha/disconnect', {});
+  }
+});
+
+test('linked climate, AC sensor, and light events update affected devices and reconcile pending commands', async () => {
+  const richPlan = plan();
+  richPlan.acs = [{
+    id: 'ac1', name: 'Living AC', room: 'room', wall: 'north', pos: [2, 0],
+    link: { service: 'homeassistant', id: 'climate.living' },
+    sensor: { service: 'homeassistant', id: 'sensor.living_temp' },
+  }];
+  const now = new Date().toISOString();
+  await install(richPlan, [
+    { entity_id: 'light.ha', state: 'off', attributes: { friendly_name: 'Kitchen', supported_color_modes: ['brightness'] }, last_updated: now },
+    { entity_id: 'climate.living', state: 'cool', attributes: { friendly_name: 'Living AC', temperature: 22, current_temperature: 25, hvac_modes: ['off', 'cool'] }, last_updated: now },
+    { entity_id: 'sensor.living_temp', state: '23.5', attributes: { device_class: 'temperature', unit_of_measurement: '°C' }, last_updated: now },
+  ]);
+  await connect();
+  const socket = FakeSocket.instances[0];
+  assert.equal((await webosAPI('/api/home')).state.acs.ac1.roomTemp, 23.5);
+
+  socket.emitState('sensor.living_temp', '21.8', new Date(Date.now() + 1000).toISOString());
+  await tick();
+  assert.equal((await webosAPI('/api/home')).state.acs.ac1.roomTemp, 21.8);
+
+  await webosAPI('/api/action', { kind: 'acTarget', id: 'ac1', target: 20 });
+  assert.equal((await webosAPI('/api/home')).state.acs.ac1.pending, true);
+  socket.emitState('climate.living', 'cool', new Date(Date.now() + 2000).toISOString(),
+    { friendly_name: 'Living AC', temperature: 20, current_temperature: 25, hvac_modes: ['off', 'cool'] });
+  await tick();
+  let current = await webosAPI('/api/home');
+  assert.equal(current.state.acs.ac1.pending, false);
+  assert.equal(current.state.acs.ac1.target, 20);
+  assert.equal(current.state.acs.ac1.roomTemp, 21.8);
+
+  await webosAPI('/api/action', { kind: 'light', id: 'ha', on: true });
+  socket.emitState('light.ha', 'on', new Date(Date.now() + 3000).toISOString());
+  await tick();
+  current = await webosAPI('/api/home');
+  assert.equal(current.state.lights.ha.on, true);
+  assert.equal(current.state.lights.ha.pending, false);
   await webosAPI('/api/webos/ha/disconnect', {});
 });
 
