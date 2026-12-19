@@ -29,15 +29,19 @@ export function attachNavigation(state, options = {}) {
   const $ = (selector) => doc.querySelector(selector);
 
   function focusables() {
-    return [...(state.modal || state.app).querySelectorAll('button:not(:disabled),input,[tabindex="0"]')]
-      .filter(node => node.getBoundingClientRect().width && node.getBoundingClientRect().height);
+    /** @type {{ el: Element, rect: DOMRect }[]} */
+    const visible = [];
+    for (const node of (state.modal || state.app).querySelectorAll('button:not(:disabled),input,[tabindex="0"]')) {
+      const rect = node.getBoundingClientRect();
+      if (rect.width && rect.height) visible.push({ el: node, rect });
+    }
+    return visible;
   }
 
   /**
    * @param {string} key
    */
   function navigate(key) {
-    const all = focusables();
     const current = doc.activeElement;
     const focus = (node) => {
       if (node) {
@@ -96,18 +100,19 @@ export function attachNavigation(state, options = {}) {
       if (key === 'ArrowDown') return focus(scene());
       if (key === 'ArrowRight') return focus(firstDevice() || deviceFilter());
     }
-    if (!all.includes(current)) {
-      /** @type {HTMLElement | null} */ (all[0])?.focus();
+    const all = focusables();
+    const currentEntry = all.find(entry => entry.el === current);
+    if (!currentEntry) {
+      /** @type {HTMLElement | null} */ (all[0]?.el ?? null)?.focus();
       return;
     }
-    const a = current.getBoundingClientRect();
+    const a = currentEntry.rect;
     const ax = a.x + a.width / 2;
     const ay = a.y + a.height / 2;
     let best = null;
     let score = Infinity;
-    for (const b of all) {
+    for (const { el: b, rect: r } of all) {
       if (b === current) continue;
-      const r = b.getBoundingClientRect();
       const dx = r.x + r.width / 2 - ax;
       const dy = r.y + r.height / 2 - ay;
       const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
