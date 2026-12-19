@@ -175,96 +175,59 @@ test('rejects commands when the socket closes', async () => {
   assert.equal(client.connected, false);
 });
 
-test('pipelines get_states before subscribe_events resolves and buffers racing events', async () => {
-  let subscribeMsg;
-  let getStatesMsg;
-  let getStatesSentBeforeSubscribeResolved = false;
-  let subscribeResolved = false;
-
+test('pipelines get_states before subscribe_events resolves and reconciles racing events', async () => {
+  let subId, subscribed = false, pipelined = false;
   class PipelinedSocket extends FakeSocket {
     send(text) {
       const msg = JSON.parse(text);
       this.sent.push(msg);
-      if (msg.type === 'auth') {
-        queueMicrotask(() => this.emit({ type: 'auth_ok' }));
-      } else if (msg.type === 'subscribe_events') {
-        subscribeMsg = msg;
-      } else if (msg.type === 'get_states') {
-        getStatesMsg = msg;
-        getStatesSentBeforeSubscribeResolved = !subscribeResolved;
-        // Emit a racing state_changed event before either result arrives, then resolve get_states
-        // before subscribe_events to verify Promise.all waits for both before reconciling.
+      if (msg.type === 'auth') queueMicrotask(() => this.emit({ type: 'auth_ok' }));
+      else if (msg.type === 'subscribe_events') subId = msg.id;
+      else if (msg.type === 'get_states') {
+        pipelined = !subscribed;
         queueMicrotask(() => {
-          this.emit({
-            type: 'event',
-            id: subscribeMsg.id,
-            event: {
-              data: {
-                entity_id: 'light.kitchen',
-                new_state: { entity_id: 'light.kitchen', state: 'on', last_updated: '2026-11-22T18:05:00Z' },
-              },
-            },
-          });
-          this.emit({
-            id: getStatesMsg.id,
-            type: 'result',
-            success: true,
-            result: [{ entity_id: 'light.kitchen', state: 'off', last_updated: '2026-11-22T18:04:00Z' }],
-          });
+          this.emit({ type: 'event', id: subId, event: { data: {
+            entity_id: 'light.kitchen',
+            new_state: { entity_id: 'light.kitchen', state: 'on', last_updated: '2026-11-22T18:05:00Z' },
+          } } });
+          this.emit({ id: msg.id, type: 'result', success: true, result: [
+            { entity_id: 'light.kitchen', state: 'off', last_updated: '2026-11-22T18:04:00Z' },
+          ] });
           queueMicrotask(() => {
-            subscribeResolved = true;
-            this.emit({ id: subscribeMsg.id, type: 'result', success: true, result: null });
+            subscribed = true;
+            this.emit({ id: subId, type: 'result', success: true, result: null });
           });
         });
       }
     }
   }
-
   const seen = [];
   const client = new HAConnection(PipelinedSocket);
   await client.connect('192.168.0.20', 'a'.repeat(40), state => seen.push(state));
-  assert.equal(getStatesSentBeforeSubscribeResolved, true, 'get_states should be sent before subscribe_events resolves');
+  assert.equal(pipelined, true);
   assert.equal(seen.length, 1);
   assert.equal(seen[0].state, 'on');
   client.close();
 });
 
 test('does not invoke onState if subscribe_events rejects after get_states succeeds', async () => {
-  let subscribeMsg;
-
+  let subId;
   class FailingSubscribeSocket extends FakeSocket {
     send(text) {
       const msg = JSON.parse(text);
-      this.sent.push(msg);
-      if (msg.type === 'auth') {
-        queueMicrotask(() => this.emit({ type: 'auth_ok' }));
-      } else if (msg.type === 'subscribe_events') {
-        subscribeMsg = msg;
-      } else if (msg.type === 'get_states') {
-        queueMicrotask(() => {
-          this.emit({
-            id: msg.id,
-            type: 'result',
-            success: true,
-            result: [{ entity_id: 'light.kitchen', state: 'on', last_updated: '2026-11-22T18:04:00Z' }],
-          });
-          this.emit({
-            id: subscribeMsg.id,
-            type: 'result',
-            success: false,
-            error: { message: 'Subscription denied.' },
-          });
-        });
-      }
+      if (msg.type === 'auth') queueMicrotask(() => this.emit({ type: 'auth_ok' }));
+      else if (msg.type === 'subscribe_events') subId = msg.id;
+      else if (msg.type === 'get_states') queueMicrotask(() => {
+        this.emit({ id: msg.id, type: 'result', success: true, result: [
+          { entity_id: 'light.kitchen', state: 'on', last_updated: '2026-11-22T18:04:00Z' },
+        ] });
+        this.emit({ id: subId, type: 'result', success: false, error: { message: 'Subscription denied.' } });
+      });
     }
   }
-
   const seen = [];
   const client = new HAConnection(FailingSubscribeSocket);
-  await assert.rejects(
-    client.connect('192.168.0.20', 'a'.repeat(40), state => seen.push(state)),
-    /Subscription denied/,
-  );
-  assert.equal(seen.length, 0, 'onState must not be invoked when subscribe_events fails');
+  await assert.rejects(client.connect('192.168.0.20', 'a'.repeat(40), state => seen.push(state)), /Subscription denied/);
+  assert.equal(seen.length, 0);
   assert.equal(client.connected, false);
 });

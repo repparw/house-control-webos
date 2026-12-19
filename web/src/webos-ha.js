@@ -183,10 +183,6 @@ export class HAConnection {
     return states;
   }
 
-  async readSnapshot() {
-    return this.applySnapshot(await this.request('get_states'));
-  }
-
   async snapshot() {
     if (!this.connected) throw new Error('Home Assistant is not connected.');
     const previousStaged = this.staged;
@@ -194,7 +190,7 @@ export class HAConnection {
     this.staged = new Map();
     this.stagedTimes = new Map();
     try {
-      return await this.readSnapshot();
+      return this.applySnapshot(await this.request('get_states'));
     } finally {
       this.staged = previousStaged;
       this.stagedTimes = previousTimes;

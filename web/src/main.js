@@ -1,6 +1,5 @@
 import './style.css';
 import { createHACredentialStore } from './webos-credentials.js';
-import { restoreSavedConnection } from './webos-startup.js';
 import { createElement, House, Settings2, ChevronLeft, ChevronRight, Lightbulb, Power, Minus, Plus, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Info, HandHeart } from 'lucide';
 import { normalize } from '@house-control/visuals';
 import { createWorld } from './vendor/three/world.js';
@@ -235,14 +234,13 @@ async function boot() {
     render(); apply(next);
   } catch (error) { console.warn('TV_BOOT', error.message); showSetup(error); }
 }
-window.addEventListener('weboshomechange', async () => {
-  const next = await api('/api/home');
-  if (config && next.revision === bundle?.revision) apply(next);
-});
-restoreSavedConnection({
-  boot,
-  loadCredentials: () => credentials.load(),
-  hasConfig: () => Boolean(config),
-  connect: saved => api('/api/webos/ha/connect', saved),
-  onError: () => toast('Could not restore the Home Assistant connection. Open Settings.'),
+window.addEventListener('weboshomechange', async () => { const next = await api('/api/home'); if (config && next.revision === bundle?.revision) apply(next); });
+const savedCredentials = credentials.load();
+savedCredentials.catch(() => {});
+boot().then(async () => {
+  if (!config) return;
+  try {
+    const saved = await savedCredentials;
+    if (saved) await api('/api/webos/ha/connect', saved);
+  } catch { toast('Could not restore the Home Assistant connection. Open Settings.'); }
 });

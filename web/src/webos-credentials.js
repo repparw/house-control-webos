@@ -122,11 +122,11 @@ export function createHACredentialStore({ request = requestKeymanager, storage }
     try {
       ({ output } = await request('finish', { handle, data }));
     } catch (error) {
-      try { await request('abort', { handle }); } catch {}
+      await request('abort', { handle }).catch(() => {});
       throw error;
     }
     // LG requires abort after begin. A completed handle may already be invalid.
-    try { Promise.resolve(request('abort', { handle })).catch(() => {}); } catch {}
+    request('abort', { handle }).catch(() => {});
     return { output, iv: started.iv };
   }
 
