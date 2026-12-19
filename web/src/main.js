@@ -32,7 +32,7 @@ const RES = (navigator.deviceMemory || 4) <= 2 || (navigator.hardwareConcurrency
 function toast(message) { const n = $('#toast'); if (!n) return; n.textContent = message; n.classList.add('visible'); clearTimeout(toastTimer); toastTimer = setTimeout(() => n.classList.remove('visible'), 4500); }
 function emit() { for (const fn of store.listeners) fn({ type: 'bulk', remote: true }); }
 function apply(next) {
-  bundle = next; online = !!(next.controlReady ?? next.macOnline);
+  bundle = next; online = Boolean(next.controlReady);
   const changed = JSON.stringify(store.state) !== JSON.stringify(next.state);
   store.state = structuredClone(next.state); if (changed) emit(); update();
   const op = next.operation;
@@ -484,7 +484,7 @@ function showSetup(error) {
 async function boot() {
   try {
     const next = await api('/api/home');
-    config = normalize(next.plan); bundle = next; online = !!(next.controlReady ?? next.macOnline); store.state = next.state;
+    config = normalize(next.plan); bundle = next; online = Boolean(next.controlReady); store.state = next.state;
     render(); apply(next);
   } catch (error) {
     console.warn('TV_BOOT', error.message);

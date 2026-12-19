@@ -51,7 +51,6 @@ function setConnectionStatus(state, label, error = null) {
   if (!runtime.home) return;
   runtime.home.mode = state === 'demo' || (runtime.home.mode === 'demo' && !runtime.haCredentials) ? 'demo' : 'standalone';
   runtime.home.controlReady = state === 'connected' || state === 'demo';
-  runtime.home.macOnline = state === 'connected';
   runtime.home.connection = {
     state,
     foreground: runtime.foreground,
