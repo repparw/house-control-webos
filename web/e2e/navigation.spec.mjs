@@ -1,4 +1,4 @@
-// Regression tests for D-pad navigation layout reads in src/main.js:
+// Regression tests for D-pad navigation layout reads in src/webos-nav.js:
 // explicit fast-path rules must perform zero getBoundingClientRect() reads,
 // and geometric fallback paths must read each control's rect at most once.
 import { expect, test } from '@playwright/test';
