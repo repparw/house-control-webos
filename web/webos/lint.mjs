@@ -69,7 +69,7 @@ for (const file of sources) {
     for (const dialog of line.matchAll(/(?:\b(?:window|globalThis|self)\s*\??\.\s*|(?<![\w$.]))(confirm|alert|prompt)\s*\(/g)) {
       if (/\bfunction\s+(confirm|alert|prompt)\b/.test(line)) break;
       report(file, index, 'no-blocking-dialog', `${dialog[1]}() blocks the webOS app and cannot be answered with the remote.`,
-        'use an in-app D-pad/pointer modal (see confirmImport in src/webos-modals.js).');
+        'use an in-app D-pad/pointer modal (see confirmAction in src/webos-modals.js).');
     }
 
     const original = rawLines[index].replace(/^\s*(\/\/|\*|\/\*).*/, '');
