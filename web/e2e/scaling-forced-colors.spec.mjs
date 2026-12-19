@@ -6,9 +6,12 @@ import { gotoApp } from './helpers.mjs';
 test('gates TV scaling on viewport width and allows scrolling at 200% zoom', async ({ page }) => {
   await gotoApp(page);
 
-  for (const viewport of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
-    await page.setViewportSize(viewport);
-    await expect(page.locator(':root')).toHaveCSS('font-size', '24px');
+  for (const viewport of [
+    { width: 1280, height: 720, fontSize: '20px' },
+    { width: 1920, height: 1080, fontSize: '24px' },
+  ]) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await expect(page.locator(':root')).toHaveCSS('font-size', viewport.fontSize);
     await expect(page.locator('body')).toHaveCSS('overflow', 'hidden');
     expect(await page.evaluate(() => ({
       appHeight: Math.round(document.querySelector('#app').getBoundingClientRect().height),

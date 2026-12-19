@@ -163,11 +163,14 @@ button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fi
   .login-form label{font-size:.85rem}.login-form input{font-size:.95rem}
   .about-links li,.about-link{font-size:.9rem}.donation h3{font-size:1.05rem}.donation-network{font-size:.72rem}.donation-address{font-size:.68rem}
 }
-/* 10-foot TV scaling on 720p, 1080p, and 4K webOS displays */
+/* 10-foot TV scaling: 720p webOS displays (80rem+) and 1080p/4K displays (100rem+) */
 @media (min-aspect-ratio: 1/1) and (min-width: 80rem){
-  :root{font-size:150%}
+  :root{font-size:125%}
   body{overflow:hidden}
   #app{height:100dvh}
+}
+@media (min-aspect-ratio: 1/1) and (min-width: 100rem){
+  :root{font-size:150%}
 }
 /* Phones: the rooms wrap under the app name */
 @media (max-aspect-ratio: 1/1), (max-width: 767px){
