@@ -1,6 +1,6 @@
 // D-pad spatial navigation, Back-key handling, and 3D orbit key routing
 // for House Control for webOS.
-import { resolveLightListNavigation, shouldIgnoreDeviceRepeat } from './webos-light-modal.js';
+import { shouldIgnoreDeviceRepeat } from './webos-light-modal.js';
 import { isBackKey } from './webos-ui.js';
 
 /**
@@ -77,11 +77,16 @@ export function attachNavigation(state, options = {}) {
       if (key === 'ArrowLeft') return focus($('#orbit'));
     }
     if (current?.matches('.light-row, .light-adjust')) {
-      const next = resolveLightListNavigation($('#device-list'), current, key);
-      if (next === 'orbit') return focus($('#orbit'));
-      if (next === 'all-off') return focus($('#all-off'));
-      if (next === 'scene') return focus(scene());
-      if (next) return focus(next);
+      const item = current.closest('.light-item');
+      const adjustOf = (node) => node?.closest('.light-item')?.querySelector('.light-adjust:not([hidden]):not(:disabled)');
+      if (key === 'ArrowRight') return focus(current.matches('.light-row') && adjustOf(item) || current);
+      if (key === 'ArrowLeft') return focus(current.matches('.light-adjust') ? item?.querySelector('.light-row:not(:disabled)') || $('#orbit') : $('#orbit'));
+      const rows = [...$('#device-list').querySelectorAll('.light-row:not(:disabled)')];
+      const row = item?.querySelector('.light-row');
+      const target = rows[(row ? rows.indexOf(row) : -1) + (key === 'ArrowDown' ? 1 : -1)];
+      const next = (current.matches('.light-adjust') && adjustOf(target)) || target;
+      if (key === 'ArrowDown') return focus(next || scene());
+      if (key === 'ArrowUp') return focus(next || $('#all-off'));
     }
     if (current?.matches('.scene-button')) {
       const scenes = [...state.sceneNodes.values()].filter(b => !b.disabled);

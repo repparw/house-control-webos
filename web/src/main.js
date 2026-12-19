@@ -5,7 +5,7 @@ import { normalize } from '@house-control/visuals';
 import { createWorld } from './vendor/three/world.js';
 import { api } from './api.js';
 import { applyAppearance, getAppearanceMode, setAppearanceMode } from './webos-theme.js';
-import { attachLightAdjustInput, attachLightRowInput, syncLightAdjustButton } from './webos-light-modal.js';
+import { attachLightRowInput } from './webos-light-modal.js';
 import { deviceStatus, el } from './webos-ui.js';
 import { createModalController } from './webos-modals.js';
 import { attachNavigation } from './webos-nav.js';
@@ -97,19 +97,16 @@ function renderDevices() {
     adjust.setAttribute('aria-haspopup', 'dialog');
     adjust.setAttribute('aria-label', `Adjust ${d.name}`);
     adjust.append(icon('SlidersHorizontal'));
-    lightRowDetach.push(
-      attachLightRowInput(b, {
-        onToggle: () => command({ kind: 'light', id: d.id, on: !store.state.lights[d.id].on }),
-        onLongPress: () => modals.openLightModal(d),
-      }),
-      attachLightAdjustInput(adjust, { onOpen: () => modals.openLightModal(d) }),
-    );
+    adjust.onclick = () => modals.openLightModal(d);
+    lightRowDetach.push(attachLightRowInput(b, {
+      onToggle: () => command({ kind: 'light', id: d.id, on: !store.state.lights[d.id].on }),
+      onLongPress: () => modals.openLightModal(d),
+    }));
     // On small TV chips the 3D lamp highlight would redraw the model on every move; keep focus instant there.
-    const setHover = goal => { const u = world?.lights.get(d.id); if (u && RES === 1) { u.hoverGoal = goal; world.setRunning(true); } };
-    b.onfocus = adjust.onfocus = () => setHover(1);
-    b.onblur = adjust.onblur = () => setHover(0);
-    item.append(b, adjust);
-    list.append(item); lightNodes.set(d.id, { b, adjust, detail, name, lamp });
+    const hover = goal => () => { const u = world?.lights.get(d.id); if (u && RES === 1) { u.hoverGoal = goal; world.setRunning(true); } };
+    b.onfocus = adjust.onfocus = hover(1);
+    b.onblur = adjust.onblur = hover(0);
+    item.append(b, adjust); list.append(item); lightNodes.set(d.id, { b, adjust, detail, name, lamp });
   }
 }
 function update() {
@@ -145,7 +142,10 @@ function update() {
     const status = deviceStatus(s);
     if (status) n.detail.textContent += ' · ' + status;
     n.b.disabled = !s.controlEnabled;
-    syncLightAdjustButton(n.adjust, name, s);
+    const c = s.capabilities;
+    n.adjust.hidden = !(c?.brightness || c?.temp || c?.color);
+    n.adjust.disabled = !s.controlEnabled;
+    n.adjust.setAttribute('aria-label', `Adjust ${name}`);
   }
   for (const [id, n] of acNodes) {
     const s = store.state.acs[id]; if (!s) continue;
