@@ -50,7 +50,7 @@ function apply(next) {
   const prevBundle = bundle;
   const prevOnline = online;
   const prevState = store.state;
-  const nextOnline = !!(next.controlReady ?? next.macOnline);
+  const nextOnline = Boolean(next.controlReady);
   const stateChanged = !sameValue(prevState, next.state);
   const connectionChanged = !sameValue(prevBundle?.connection, next.connection);
   const operationChanged = !sameValue(prevBundle?.operation, next.operation);
@@ -507,7 +507,7 @@ function showSetup(error) {
 async function boot() {
   try {
     const next = await api('/api/home');
-    config = normalize(next.plan); bundle = next; online = !!(next.controlReady ?? next.macOnline); store.state = next.state;
+    config = normalize(next.plan); bundle = next; online = Boolean(next.controlReady); store.state = next.state;
     render(); apply(next);
   } catch (error) {
     console.warn('TV_BOOT', error.message);
