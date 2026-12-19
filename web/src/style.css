@@ -42,7 +42,7 @@ header{border-bottom:0}
 footer{color:#56678a;font-size:.55rem}
 /* focus: a white card that lifts — the same as on the Luma home screen */
 button{transition:background .2s,color .2s,transform .42s cubic-bezier(.3,1.45,.5,1)}
-button:focus-visible{outline:none;background:#fff!important;color:var(--ink)!important;box-shadow:none;transform:scale(1.045);z-index:4}
+button:focus-visible{outline:2px solid transparent;outline-offset:2px;background:#fff!important;color:var(--ink)!important;box-shadow:none;transform:scale(1.045);z-index:4}
 button:focus-visible svg{color:var(--ink)!important}
 .light-row:focus-visible .light-title small{color:#5b6472}.light-row:focus-visible .light-icon{background:#eef1f6;color:var(--ink);box-shadow:none}
 .light-row:focus-visible.on .light-icon{background:#ffe2b3;color:#7a4a00}
@@ -70,8 +70,8 @@ button:focus-visible svg{color:var(--ink)!important}
   --backdrop:#000000;--scrim:rgba(0,0,0,.86)}
 :root[data-theme=day]{--text:#1d1d1f;--text-2:rgba(29,29,31,.76);--text-3:rgba(29,29,31,.65);--glass:rgba(255,255,255,.56);--glass-2:rgba(255,255,255,.92);--line:rgba(0,0,0,.06);--panel:rgba(255,255,255,.4);--well:rgba(0,0,0,.05);--solid:#f5f5f7;--fbg:#1d1d1f;--fink:#fff;--ring:rgba(0,0,0,.14);--warm:#b8690a;--warm-bg:rgba(255,190,90,.24);--amber:#c27a12;--canvas:#e9eaed;
   --backdrop:linear-gradient(90deg,rgba(246,246,248,.66),rgba(246,246,248,.12) 55%,rgba(246,246,248,.34)),url(/silk-day.jpg) center/cover no-repeat,#e9eaed;--scrim:rgba(236,236,240,.8);color-scheme:light}
-:root{color:var(--text);background:var(--backdrop);background-color:var(--canvas)}
-body{background:var(--backdrop);background-color:var(--canvas);color:var(--text)}
+:root{color:var(--text);background:var(--backdrop);background-color:var(--canvas);font-size:100%}
+body{background:var(--backdrop);background-color:var(--canvas);color:var(--text);overflow:auto}
 /* Explicit canvases: OLED Dark is true black, Light keeps the crisp silver canvas. */
 :root[data-theme=oled],:root[data-theme=night]{background-color:#000}
 :root[data-theme=oled] body,:root[data-theme=night] body{background-color:#000}
@@ -106,15 +106,15 @@ body{background:var(--backdrop);background-color:var(--canvas);color:var(--text)
 .scene-button.active{background:var(--warm-bg);border-color:var(--warm);color:var(--text)}.scene-button.active svg{color:var(--warm)}
 .empty{color:var(--text-3)}
 :is(.sync-button,.orbit-button,.all-off,.step,.power,.scene-button,.secondary,.light-preset):not(.active,[aria-pressed="true"]):is(:hover,:active){border-color:var(--control-border-active)}
-button:focus-visible{background:var(--fbg)!important;color:var(--fink)!important;box-shadow:0 .5rem 1.5rem rgba(0,0,0,.26),0 0 0 .14rem var(--ring)}
+button:focus-visible{outline:2px solid transparent;outline-offset:2px;background:var(--fbg)!important;color:var(--fink)!important;box-shadow:0 .5rem 1.5rem rgba(0,0,0,.26),0 0 0 .14rem var(--ring)}
 button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fink)!important}
 .light-row:focus-visible .light-title small{color:var(--fink);opacity:.62}
 .light-row:focus-visible .light-icon{background:rgba(127,127,127,.18);color:var(--fink)}
 .light-row:focus-visible.on .light-icon{background:#ffe2b3;color:#7a4a00}
 .light-row:focus-visible .toggle{background:var(--toggle-track-off)}.light-row:focus-visible .toggle i{background:var(--toggle-knob-off)}.light-row:focus-visible.on .toggle{background:var(--toggle-track-on)}.light-row:focus-visible.on .toggle i{background:var(--toggle-knob-on)}
 .toast{background:var(--fbg);color:var(--fink)}
-.modal-backdrop{background:var(--scrim)}
-.sync-panel{background:var(--solid);border:1px solid var(--line);color:var(--text);box-shadow:0 30px 100px rgba(0,0,0,.35)}
+.modal-backdrop{background:var(--scrim);grid-template-rows:minmax(0,1fr)}
+.sync-panel{background:var(--solid);border:1px solid var(--line);color:var(--text);box-shadow:0 30px 100px rgba(0,0,0,.35);max-height:100%;overflow:auto}
 .back-button{color:var(--text-2)}.sync-description,.sync-content p,.setup p{color:var(--text-2)}.sync-note,.standalone-content>.sync-note,.sync-content .sync-note,.import-row,.donation-network,.about-links li>span:not(.about-link){color:var(--text-3)}
 .sync-state{color:var(--text-2);border-top-color:var(--line)}
 .primary{background:var(--fbg);color:var(--fink)}.secondary{background:var(--control-surface);border:1px solid var(--control-border);color:var(--text)}
@@ -124,8 +124,8 @@ button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fi
 .setup-error,.setup .setup-error{color:var(--amber)}
 .boot{color:var(--text-2)}
 /* TV and other landscape screens */
-@media(min-aspect-ratio:1/1){
-  :root{font-size:clamp(10px,1.25vw,28px)}
+@media (min-aspect-ratio: 1/1) and (min-width: 768px){
+  :root{font-size:100%}
   #app{grid-template-rows:4.8rem minmax(0,1fr) 6.2rem;padding:0 2.6rem}
   header{display:flex;align-items:center;gap:1.4rem;min-width:0}
   .brand{flex:none;gap:.8rem}.logo{width:2.6rem;height:2.6rem;border-radius:.85rem}.logo svg{width:1.45rem;height:1.45rem}
@@ -166,13 +166,31 @@ button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fi
   .login-form label{font-size:.85rem}.login-form input{font-size:.95rem}
   .about-links li,.about-link{font-size:.9rem}.donation h3{font-size:1.05rem}.donation-network{font-size:.72rem}.donation-address{font-size:.68rem}
 }
+/* 10-foot TV scaling: 720p webOS displays (80rem+) and 1080p/4K displays (100rem+) */
+@media (min-aspect-ratio: 1/1) and (min-width: 80rem){
+  :root{font-size:125%}
+  body{overflow:hidden}
+  #app{height:100dvh}
+}
+@media (min-aspect-ratio: 1/1) and (min-width: 100rem){
+  :root{font-size:150%}
+}
 /* Phones: the rooms wrap under the app name */
-@media(max-aspect-ratio:1/1){
-  #app{grid-template-rows:auto auto auto}
+@media (max-aspect-ratio: 1/1), (max-width: 767px){
+  :root{font-size:100%}
+  body{overflow:auto}
+  #app{height:auto;min-height:100dvh;padding:0 1.2rem;grid-template-rows:auto auto auto}
   header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:1rem 0 .4rem}
   .rooms{order:3;width:100%;margin:.8rem 0 0;max-width:100%}
-  .stage{height:24rem}
+  .layout{display:flex;flex-direction:column;gap:1rem;padding:0;width:100%}
+  .stage{height:24rem;flex-shrink:0}
   .orbit-button{left:.2rem;right:auto;bottom:.6rem}
+  .controls{border-left:0;padding:0}
+  .device-list{max-height:none;overflow:visible;padding:.3rem}
+  .scenes{flex-direction:column;align-items:stretch;gap:.5rem;padding:1rem 0}
+  .scene-heading{width:auto}
+  .scene-list{max-width:100%;gap:.6rem}
+  .scenes .scene-button{min-width:6rem}
   #status,#status.offline{max-width:100%;font-size:.68rem;white-space:normal}
 }
 .stage-caption .summary{display:block;font-size:1rem;color:var(--text-2);margin:.55rem 0 0}
@@ -212,3 +230,9 @@ button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fi
 .color-swatch{width:2.4rem;height:2.4rem;padding:.22rem;border-radius:50%;background:transparent;border:2px solid transparent}
 .color-swatch[aria-pressed="true"]{border-color:var(--text);background:var(--glass)}
 .color-dot{display:block;width:100%;height:100%;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
+
+/* ---- Forced Colors / Windows High Contrast: restore visible focus outlines and active borders ---- */
+@media (forced-colors: active){
+  button:focus-visible{outline:3px solid Highlight;outline-offset:2px}
+  .room-tab.selected,.device-filter.selected,.scene-button.active,.orbit-button.active,.light-preset[aria-pressed="true"],.power[aria-pressed="true"],.light-power.on{border:2px solid Highlight}
+}
