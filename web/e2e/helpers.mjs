@@ -77,3 +77,58 @@ export async function connectHomeAssistant(page, url, token) {
   await openSettings(page);
   await submitCredentials(page, url, token);
 }
+
+/** Switches the app appearance ('oled' | 'light' | 'auto') via Settings, closing Settings if this helper opened it. */
+export async function selectTheme(page, theme) {
+  const mode = theme === 'day' ? 'light' : theme === 'dark' ? 'oled' : theme;
+  const control = page.locator('.appearance-control');
+  const wasOpen = await control.isVisible();
+  if (!wasOpen) {
+    await page.locator('.sync-button').click();
+    await expect(control).toBeVisible();
+  }
+  const option = control.locator(`.appearance-option[data-appearance="${mode}"]`);
+  await option.click();
+  await expect(option).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', mode);
+  if (mode === 'oled' || mode === 'light') {
+    await expect(page.locator('html')).toHaveAttribute('data-theme', mode === 'light' ? 'day' : 'oled');
+  }
+  if (!wasOpen) {
+    await page.getByRole('button', { name: 'Back to home' }).click();
+    await expect(page.locator('.modal-backdrop')).toHaveCount(0);
+  }
+}
+
+/** Opens the light controls modal for the first enabled light via D-pad Enter long-press. */
+export async function openFirstLightModal(page) {
+  const row = page.locator('.light-row:not(:disabled)').first();
+  await expect(row).toBeVisible();
+  await row.focus();
+  const modal = page.locator('.light-modal');
+  await page.keyboard.down('Enter');
+  try {
+    await expect(modal).toBeVisible();
+  } finally {
+    await page.keyboard.up('Enter');
+  }
+  return modal;
+}
+
+/** Focuses a locator with keyboard modality so :focus-visible styles are active. */
+export async function focusVisible(page, locator) {
+  await expect(locator).toBeVisible();
+  await page.keyboard.press('Shift');
+  await locator.focus();
+  await expect(locator).toBeFocused();
+  expect(await locator.evaluate(node => node.matches(':focus-visible'))).toBe(true);
+}
+
+/** Asserts that the document does not overflow the layout viewport horizontally. */
+export async function expectNoHorizontalOverflow(page) {
+  const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  expect(scrollWidth, `horizontal overflow: scrollWidth (${scrollWidth}) > clientWidth (${clientWidth})`).toBeLessThanOrEqual(clientWidth);
+}

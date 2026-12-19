@@ -3,7 +3,7 @@
 // Keymanager3-encrypted credentials that reconnect automatically. The token is
 // a fixture value; the test asserts it never lands in browser storage.
 import { expect, test } from '@playwright/test';
-import { FIXTURE_TOKEN, gotoApp, importPlan, openSettings, planFile, startMockHA, submitCredentials } from './helpers.mjs';
+import { FIXTURE_TOKEN, gotoApp, importPlan, openSettings, planFile, selectTheme, startMockHA, submitCredentials } from './helpers.mjs';
 
 test('keeps theme, plan and encrypted credentials across reload', async ({ page }) => {
   const mock = await startMockHA();
@@ -11,8 +11,7 @@ test('keeps theme, plan and encrypted credentials across reload', async ({ page 
   await importPlan(page, await planFile());
 
   await openSettings(page);
-  await page.locator('.appearance-option[data-appearance="light"]').click();
-  await expect(page.locator('.appearance-option[data-appearance="light"]')).toHaveAttribute('aria-pressed', 'true');
+  await selectTheme(page, 'light');
   await submitCredentials(page, mock.url, FIXTURE_TOKEN);
 
   await page.reload();
