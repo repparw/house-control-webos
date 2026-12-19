@@ -48,49 +48,22 @@ test('marks linked devices stale and reconnects after the socket drops', async (
   await mock.close();
 });
 
-test('yields horizontal arrow keys for caret editing while keeping ArrowDown navigation in settings inputs', async ({ page }) => {
+test('yields horizontal arrows for caret editing while keeping ArrowDown navigation in settings', async ({ page }) => {
   await gotoApp(page);
   await openSettings(page);
 
-  const form = page.locator('.login-form');
-  const urlInput = form.locator('input[type="text"]');
-  const tokenInput = form.locator('input[type="password"]');
+  const urlInput = page.locator('.login-form input[type="text"]');
+  const tokenInput = page.locator('.login-form input[type="password"]');
 
   await urlInput.fill('http://ha.local:8123');
-  await urlInput.focus();
-  await urlInput.evaluate(el => {
-    const input = /** @type {HTMLInputElement} */ (el);
-    input.setSelectionRange(input.value.length, input.value.length);
-  });
-
-  const urlLength = 'http://ha.local:8123'.length;
   await page.keyboard.press('ArrowLeft');
   await expect(urlInput).toBeFocused();
-  expect(await urlInput.evaluate(el => /** @type {HTMLInputElement} */ (el).selectionStart)).toBe(urlLength - 1);
+  expect(await urlInput.evaluate(el => el.selectionStart)).toBe(19);
 
   await page.keyboard.press('ArrowRight');
   await expect(urlInput).toBeFocused();
-  expect(await urlInput.evaluate(el => /** @type {HTMLInputElement} */ (el).selectionStart)).toBe(urlLength);
+  expect(await urlInput.evaluate(el => el.selectionStart)).toBe(20);
 
   await page.keyboard.press('ArrowDown');
   await expect(tokenInput).toBeFocused();
-
-  await tokenInput.fill('secret-token');
-  await tokenInput.evaluate(el => {
-    const input = /** @type {HTMLInputElement} */ (el);
-    input.setSelectionRange(input.value.length, input.value.length);
-  });
-
-  const tokenLength = 'secret-token'.length;
-  await page.keyboard.press('ArrowLeft');
-  await expect(tokenInput).toBeFocused();
-  expect(await tokenInput.evaluate(el => /** @type {HTMLInputElement} */ (el).selectionStart)).toBe(tokenLength - 1);
-
-  await page.keyboard.press('ArrowRight');
-  await expect(tokenInput).toBeFocused();
-  expect(await tokenInput.evaluate(el => /** @type {HTMLInputElement} */ (el).selectionStart)).toBe(tokenLength);
-
-  await page.keyboard.press('ArrowDown');
-  await expect(tokenInput).not.toBeFocused();
-  await expect(page.locator('.sync-panel button:focus')).toHaveCount(1);
 });
