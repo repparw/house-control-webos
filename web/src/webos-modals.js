@@ -1,7 +1,6 @@
 // Modal flows for House Control for webOS: light controls, About/Support info,
 // Settings (appearance, Home Assistant setup, floor-plan import confirmation,
 // and bundled demo reset).
-import QRCode from 'qrcode';
 import { api } from './api.js';
 import { ABOUT, SUPPORT_INTRO, SUPPORT_LINKS } from './support.js';
 import { createLightControlsPanel } from './webos-light-modal.js';
@@ -24,11 +23,27 @@ import { el, isBackKey } from './webos-ui.js';
  * @property {() => Promise<void>} rebootHome
  */
 
+/** @type {Promise<any> | null} */
+let qrModulePromise = null;
+
+function loadQRCode() {
+  qrModulePromise ??= import('qrcode').then(mod => mod.default ?? mod).catch(error => {
+    qrModulePromise = null;
+    throw error;
+  });
+  return qrModulePromise;
+}
+
 /** @param {string} value @param {number} size */
 export function qr(value, size) {
   const c = el('canvas', 'info-qr');
   c.setAttribute('aria-hidden', 'true');
-  QRCode.toCanvas(c, value, { width: size, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#0a0e1a', light: '#ffffff' } }).catch(() => c.remove());
+  loadQRCode()
+    .then(QRCode => {
+      if (!c.isConnected) return;
+      return QRCode.toCanvas(c, value, { width: size, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#0a0e1a', light: '#ffffff' } });
+    })
+    .catch(() => c.remove());
   return c;
 }
 

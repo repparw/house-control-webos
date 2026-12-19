@@ -254,7 +254,7 @@ export function createLightControlsPanel(options = /** @type {LightPanelOptions}
   const subtitle = el('p', 'sync-description light-modal-subtitle', undefined, doc);
   heading.append(title, subtitle);
 
-  const power = lightButton(doc, 'power light-power', 'Toggle power');
+  const power = lightButton(doc, 'power light-power', 'Off, toggle power');
   addIcon(power, 'Power');
   const powerLabel = el('span', 'light-power-label', undefined, doc);
   power.append(powerLabel);
@@ -385,8 +385,10 @@ export function createLightControlsPanel(options = /** @type {LightPanelOptions}
     subtitle.textContent = [roomName, state.on ? 'On' : 'Off', deviceStatus(state)].filter(Boolean).join(' · ');
 
     const on = Boolean(state.on);
+    const powerText = on ? 'On' : 'Off';
     power.setAttribute('aria-pressed', String(on));
-    powerLabel.textContent = on ? 'On' : 'Off';
+    power.setAttribute('aria-label', `${powerText}, toggle power`);
+    powerLabel.textContent = powerText;
     power.classList.toggle('on', on);
 
     if (brightnessReadout) {
