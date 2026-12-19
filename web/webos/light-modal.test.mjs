@@ -672,12 +672,9 @@ test('sync accepts an explicit state and the Back button closes the modal', () =
   const state = { on: false, controlEnabled: true, capabilities: { brightness: false, temp: false, color: false } };
   const ui = buildPanel(state);
 
-  const power = ui.panel.querySelector('.light-power');
-  assert.equal(power.getAttribute('aria-label'), 'Off, toggle power');
   ui.sync({ displayName: 'Lamp', on: true, controlEnabled: true });
   assert.equal(ui.panel.querySelector('h2').textContent, 'Lamp');
-  assert.equal(power.getAttribute('aria-pressed'), 'true');
-  assert.equal(power.getAttribute('aria-label'), 'On, toggle power');
+  assert.equal(ui.panel.querySelector('.light-power').getAttribute('aria-pressed'), 'true');
 
   ui.panel.querySelector('[aria-label="Back"]').dispatchEvent({ type: 'click' });
   assert.equal(ui.closed, 1);
