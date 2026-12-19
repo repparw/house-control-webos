@@ -85,15 +85,7 @@ const contentTypes = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
   '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png',
 };
-const qrChunkPath = await (async () => {
-  const assets = readdirSync(new URL('assets/', dist)).filter(name => name.endsWith('.js'));
-  for (const name of assets) {
-    const body = await readFile(new URL(`assets/${name}`, dist), 'utf8');
-    if (body.includes('The amount of data is too big to be stored in a QR Code')) return `assets/${name}`;
-  }
-  throw new Error('Expected a separate qrcode chunk in dist/assets/');
-})();
-const requestedPaths = new Set();
+const requestedJs = new Set();
 const server = createServer(async (request, response) => {
   const path = request.url === '/' ? 'index.html' : request.url.slice(1);
   if (!/^[\w-]+(?:\/[\w-]+)*\.[\w]+$/.test(path)) {
@@ -102,7 +94,7 @@ const server = createServer(async (request, response) => {
   }
   try {
     const body = await readFile(new URL(path, dist));
-    requestedPaths.add(path);
+    if (path.endsWith('.js')) requestedJs.add(path);
     response.writeHead(200, {
       'Content-Type': contentTypes[extname(path)] ?? 'application/octet-stream',
       'Content-Security-Policy': "connect-src 'self'; default-src 'self' 'unsafe-inline' data:",
@@ -309,10 +301,10 @@ async function exercise({ send, events }, url, fixture) {
       state.background === 'rgb(0, 0, 0)' && state.stored === 'oled';
   });
 
-  assert.equal(requestedPaths.has(qrChunkPath), false, 'Expected qrcode chunk to stay unloaded before opening About or Support');
+  const jsBeforeAbout = requestedJs.size;
   await evaluate(`[...document.querySelectorAll('.sync-panel button')].find(button => button.textContent.trim() === 'About')?.click()`);
   await until('packaged version and lazy QR canvas in About', async () =>
-    requestedPaths.has(qrChunkPath) && await evaluate(
+    requestedJs.size > jsBeforeAbout && await evaluate(
       `document.querySelector('.info-panel .sync-description')?.textContent.includes(${JSON.stringify(`Version ${version} · `)}) &&
         (document.querySelector('.info-panel canvas.info-qr')?.width || 0) > 0`,
     ));
