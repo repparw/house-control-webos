@@ -205,9 +205,34 @@ button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fi
 .light-step{width:2.8rem;height:2.8rem;border-radius:1rem;font-size:1.25rem}
 .light-step .step-sign{line-height:1}
 .light-readout{min-width:5rem;text-align:center;font-size:1.45rem;font-variant-numeric:tabular-nums;font-weight:600;color:var(--text)}
-.light-presets{display:flex;gap:.4rem;justify-content:center}
+.light-presets{display:flex;flex-wrap:wrap;gap:.4rem;justify-content:center}
 .light-preset{flex:1 1 0;min-width:3.6rem;min-height:2.3rem;padding:.35rem .2rem;border-radius:.85rem;background:var(--control-surface);border:1px solid var(--control-border);color:var(--text-2);font-size:.82rem;font-weight:550}
 .light-preset[aria-pressed="true"]{background:var(--fbg);color:var(--fink);border-color:transparent}
+
+/* ---- Modal grid overflow containment and narrow-container modal reflow ---- */
+.modal-backdrop{grid-template-columns:minmax(0,1fr);overflow-y:auto;padding:clamp(.75rem,4vw,3rem);container-type:inline-size}
+.sync-panel{max-width:100%;max-height:calc(100dvh - 2rem);overflow-y:auto}
+.sync-panel:has(.standalone-content){max-height:calc(100dvh - 2rem)}
+.sync-panel input{max-width:100%}
+@container (max-width: 640px){
+  .sync-panel,.light-modal{padding:1.1rem}
+  .sync-content{flex-direction:column}
+  .sync-content>*{min-width:0;max-width:100%}
+  .login-form{grid-template-columns:minmax(0,1fr)}
+  .login-form>*{min-width:0}
+  .login-form button{max-width:100%;white-space:normal}
+  .info-panel.wide{width:100%}
+  .donations{grid-template-columns:minmax(0,1fr)}
+  .donation{min-width:0}
+  .donation .info-qr{width:13rem!important;height:13rem!important;max-width:100%}
+  .donation-address{font-size:.8rem}
+  .about-links li{flex-direction:column;gap:.2rem}
+  .light-modal-header{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem}
+  .light-modal-heading{flex:1 1 100%;order:3;min-width:0}
+  .light-modal-title,.light-modal-subtitle{white-space:normal}
+  .light-power{margin-left:auto}
+  .sync-panel>.secondary{margin:.5rem .5rem 0 0;max-width:100%;white-space:normal}
+}
 .color-swatches{display:flex;gap:.55rem;justify-content:center;flex-wrap:wrap}
 .color-swatch{width:2.4rem;height:2.4rem;padding:.22rem;border-radius:50%;background:transparent;border:2px solid transparent}
 .color-swatch[aria-pressed="true"]{border-color:var(--text);background:var(--glass)}
