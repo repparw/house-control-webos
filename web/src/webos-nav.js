@@ -20,6 +20,18 @@ function shouldYieldArrowKey(event, activeElement) {
 }
 
 /**
+ * Step and clamp a 3D camera zoom factor to two decimal places.
+ *
+ * @param {number} current
+ * @param {number} delta
+ * @param {readonly number[]} range
+ * @returns {number}
+ */
+export function stepZoom(current, delta, [min, max]) {
+  return Math.round(Math.min(max, Math.max(min, current + delta)) * 100) / 100;
+}
+
+/**
  * @typedef {object} NavigationState
  * @property {HTMLElement} app
  * @property {Map<string, HTMLButtonElement>} sceneNodes
@@ -28,6 +40,9 @@ function shouldYieldArrowKey(event, activeElement) {
  * @property {string} deviceKind
  * @property {boolean} orbiting
  * @property {{ orbit: (dx: number, dy: number) => void } | null | undefined} world
+ * @property {() => void} [zoomIn]
+ * @property {() => void} [zoomOut]
+ * @property {() => void} [resetView]
  * @property {() => void} closeModal
  * @property {() => boolean} [handleBack]
  * @property {(id: string) => void} selectRoom
@@ -187,8 +202,16 @@ export function attachNavigation(state, options = {}) {
           event.key === 'ArrowLeft' ? -4 : event.key === 'ArrowRight' ? 4 : 0,
           event.key === 'ArrowUp' ? 3 : event.key === 'ArrowDown' ? -3 : 0,
         );
-      }
-      if (event.key === 'Enter') {
+      } else if (event.key === '+' || event.key === '=') {
+        event.preventDefault();
+        state.zoomIn?.();
+      } else if (event.key === '-' || event.key === '_') {
+        event.preventDefault();
+        state.zoomOut?.();
+      } else if (event.key === '0') {
+        event.preventDefault();
+        state.resetView?.();
+      } else if (event.key === 'Enter') {
         event.preventDefault();
         back();
       }
