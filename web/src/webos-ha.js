@@ -25,10 +25,6 @@ export function haURL(raw) {
   return url.origin;
 }
 
-export function isHAEntity(entityId) {
-  return ENTITY.test(entityId);
-}
-
 export function isHAControlEntity(entityId) {
   return CONTROL_ENTITY.test(entityId);
 }
