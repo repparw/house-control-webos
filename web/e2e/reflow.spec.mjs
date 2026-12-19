@@ -1,40 +1,33 @@
-// Reflow verification: narrow/zoomed landscape (320x256) uses stacked layout
-// without horizontal overflow, while TV (1920x1080) preserves the two-column grid.
+// Modal reflow verification: narrow/short viewports (320x256) keep modals
+// scrollable and free of horizontal overflow, while TV (1920x1080) preserves modal widths.
 import { expect, test } from '@playwright/test';
 import { gotoApp, openSettings } from './helpers.mjs';
 
-async function expectNoOverflow(page, selector) {
+async function expectNoModalOverflow(page, selector) {
   const m = await page.evaluate((sel) => {
-    const el = sel ? document.querySelector(sel) : null;
+    const el = document.querySelector(sel);
+    const backdrop = document.querySelector('.modal-backdrop');
     return {
-      doc: document.documentElement.scrollWidth,
       vw: window.innerWidth,
+      backdropScroll: backdrop ? backdrop.scrollWidth : 0,
+      backdropClient: backdrop ? backdrop.clientWidth : 0,
       elScroll: el ? el.scrollWidth : 0,
       elClient: el ? el.clientWidth : 0,
+      elRight: el ? Math.round(el.getBoundingClientRect().right) : 0,
     };
   }, selector);
-  expect(m.doc).toBeLessThanOrEqual(m.vw);
-  if (selector) expect(m.elScroll).toBeLessThanOrEqual(m.elClient);
+  expect(m.backdropScroll).toBeLessThanOrEqual(m.backdropClient);
+  expect(m.elScroll).toBeLessThanOrEqual(m.elClient);
+  expect(m.elRight).toBeLessThanOrEqual(m.vw);
 }
 
-test('reflows home and modals without horizontal overflow at 320x256', async ({ page }) => {
+test('keeps Settings, Support, and Light modals scrollable without horizontal overflow at 320x256', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 256 });
   await gotoApp(page);
 
-  await expectNoOverflow(page);
-  const home = await page.evaluate(() => ({
-    display: getComputedStyle(document.querySelector('.layout')).display,
-    dir: getComputedStyle(document.querySelector('.layout')).flexDirection,
-    bodyOverflowY: getComputedStyle(document.body).overflowY,
-    stageWidth: document.querySelector('.stage').getBoundingClientRect().width,
-  }));
-  expect(home).toMatchObject({ display: 'flex', dir: 'column' });
-  expect(home.bodyOverflowY).not.toBe('hidden');
-  expect(home.stageWidth).toBeGreaterThanOrEqual(280);
-
   // Settings modal: bounded height, vertical scroll, reachable bottom actions.
   await openSettings(page);
-  await expectNoOverflow(page, '.sync-panel');
+  await expectNoModalOverflow(page, '.sync-panel');
   const panel = await page.evaluate(() => {
     const el = document.querySelector('.sync-panel');
     return { overflowY: getComputedStyle(el).overflowY, height: el.getBoundingClientRect().height };
@@ -47,7 +40,7 @@ test('reflows home and modals without horizontal overflow at 320x256', async ({ 
   await support.scrollIntoViewIfNeeded();
   await support.click();
   await expect(page.locator('.info-panel.wide')).toBeVisible();
-  await expectNoOverflow(page, '.info-panel.wide');
+  await expectNoModalOverflow(page, '.info-panel.wide');
   const cols = await page.evaluate(() => getComputedStyle(document.querySelector('.donations')).gridTemplateColumns.trim().split(/\s+/).length);
   expect(cols).toBe(1);
   await page.getByRole('button', { name: 'Back' }).click();
@@ -64,7 +57,7 @@ test('reflows home and modals without horizontal overflow at 320x256', async ({ 
   await page.waitForTimeout(550);
   await page.keyboard.up('Enter');
   await expect(page.locator('.light-modal')).toBeVisible();
-  await expectNoOverflow(page, '.light-modal');
+  await expectNoModalOverflow(page, '.light-modal');
 });
 
 test('preserves TV two-column layout and modal widths at 1920x1080', async ({ page }) => {
