@@ -33,31 +33,21 @@ function toast(message) { const n = $('#toast'); if (!n) return; n.textContent =
 function sameValue(a, b) {
   if (Object.is(a, b)) return true;
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) if (!sameValue(a[i], b[i])) return false;
-    return true;
-  }
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
   const keys = Object.keys(a);
   if (keys.length !== Object.keys(b).length) return false;
-  for (const key of keys) {
-    if (!Object.hasOwn(b, key) || !sameValue(a[key], b[key])) return false;
-  }
-  return true;
+  return keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
 }
 function emit() { for (const fn of store.listeners) fn({ type: 'bulk', remote: true }); }
 function apply(next) {
-  const prevBundle = bundle;
-  const prevOnline = online;
-  const prevState = store.state;
-  const nextOnline = Boolean(next.controlReady);
-  const stateChanged = !sameValue(prevState, next.state);
-  const connectionChanged = !sameValue(prevBundle?.connection, next.connection);
-  const operationChanged = !sameValue(prevBundle?.operation, next.operation);
-  const onlineChanged = prevOnline !== nextOnline;
-  bundle = next; online = nextOnline; store.state = next.state;
+  const stateChanged = !sameValue(store.state, next.state);
+  const uiChanged = stateChanged
+    || online !== Boolean(next.controlReady)
+    || !sameValue(bundle?.connection, next.connection)
+    || !sameValue(bundle?.operation, next.operation);
+  bundle = next; online = Boolean(next.controlReady); store.state = next.state;
   if (stateChanged) emit();
-  if (stateChanged || connectionChanged || onlineChanged || operationChanged) update();
+  if (uiChanged) update();
   const op = next.operation;
   if (op?.finishedAt && op.failed && op.id !== reportedOperation) {
     reportedOperation = op.id;

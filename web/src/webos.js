@@ -5,7 +5,6 @@ import {
   AC_STATE_KEYS,
   fingerprint,
   copyStateFields,
-  compatibleDevice,
   restoreCachedState as restoreCachedStateInto,
   createStateCache,
 } from './webos-cache.js';
@@ -69,31 +68,6 @@ function setHome(next) {
   }
 }
 
-function sameFieldValue(a, b) {
-  if (Object.is(a, b)) return true;
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
-  const aKeys = Object.keys(a);
-  if (aKeys.length !== Object.keys(b).length) return false;
-  for (const key of aKeys) {
-    if (!Object.hasOwn(b, key) || !Object.is(a[key], b[key])) return false;
-  }
-  return true;
-}
-
-function setField(target, key, value) {
-  if (Object.hasOwn(target, key) && sameFieldValue(target[key], value)) return false;
-  target[key] = value;
-  return true;
-}
-
-function assignFields(target, patch) {
-  let changed = false;
-  for (const [key, value] of Object.entries(patch)) {
-    if (setField(target, key, value)) changed = true;
-  }
-  return changed;
-}
-
 function validHAEntity(section, entityId) {
   if (!isHAControlEntity(entityId)) return false;
   const domain = entityId.split('.')[0];
@@ -133,6 +107,12 @@ function initialDeviceState(section, device) {
     controlEnabled: simulated,
     status: simulated ? 'simulated' : link.service === 'homeassistant' ? 'disconnected' : 'unsupported',
   };
+}
+
+function compatibleDevice(oldDevice) {
+  // Device ids are unique across a plan, so a matching id in the same section is the
+  // compatibility check. A light may change its fixture type without becoming an AC.
+  return Boolean(oldDevice);
 }
 
 function makeHome(plan, options = {}) {
@@ -208,97 +188,103 @@ function currentReading(section, device) {
 }
 
 function refreshLinkedStates(applyAuthority = ha?.connected === true) {
-  if (!home) return false;
+  if (!home) return;
   const config = homeConfig || normalize(home.plan);
-  let changed = false;
   for (const [section, devices] of [['lights', config.lights], ['acs', config.acs]]) {
     for (const device of devices) {
       const link = linkOf(device);
       const state = home.state[section][device.id];
       if (!link) {
-        if (assignFields(state, {
-          online: true, known: true, simulated: true, stale: false, pending: false,
-          controlEnabled: true, status: 'simulated',
-        })) changed = true;
+        state.online = true;
+        state.known = true;
+        state.simulated = true;
+        state.stale = false;
+        state.pending = false;
+        state.controlEnabled = true;
+        state.status = 'simulated';
         continue;
       }
       const entity = haStates.get(link.id);
       if (applyAuthority && entity) {
         const name = entity.attributes?.friendly_name;
-        if (setField(state, 'displayName', typeof name === 'string' ? name.trim() || null : null)) changed = true;
-        if (section === 'lights' && setField(state, 'capabilities', haLightCapabilities(entity))) changed = true;
+        state.displayName = typeof name === 'string' ? name.trim() || null : null;
+        if (section === 'lights') state.capabilities = haLightCapabilities(entity);
       }
       if (link.service !== 'homeassistant') {
-        if (assignFields(state, {
-          online: false, known: false, simulated: false, stale: false, pending: false,
-          controlEnabled: false, status: 'unsupported',
-          error: deviceError(section, device, link), errorCode: 'UNSUPPORTED_PROVIDER',
-        })) changed = true;
+        state.online = false;
+        state.known = false;
+        state.simulated = false;
+        state.stale = false;
+        state.pending = false;
+        state.controlEnabled = false;
+        state.status = 'unsupported';
+        state.error = deviceError(section, device, link);
+        state.errorCode = 'UNSUPPORTED_PROVIDER';
         continue;
       }
       if (!validHAEntity(section, link.id)) {
-        if (assignFields(state, {
-          online: false, known: false, simulated: false, stale: false, pending: false,
-          controlEnabled: false, status: 'invalid',
-          error: deviceError(section, device, link), errorCode: 'INVALID_ENTITY',
-        })) changed = true;
+        state.online = false;
+        state.known = false;
+        state.simulated = false;
+        state.stale = false;
+        state.pending = false;
+        state.controlEnabled = false;
+        state.status = 'invalid';
+        state.error = deviceError(section, device, link);
+        state.errorCode = 'INVALID_ENTITY';
         continue;
       }
       const reading = haReading(entity);
       const part = reading?.[section === 'lights' ? 'light' : 'ac'];
       if (applyAuthority && section === 'acs' && device.sensor?.service === 'homeassistant') {
         const value = haReading(haStates.get(device.sensor.id))?.temperature;
-        if (Number.isFinite(value) && setField(state, 'roomTemp', value)) changed = true;
+        if (Number.isFinite(value)) state.roomTemp = value;
       }
       if (applyAuthority && reading?.online && part) {
-        if (assignFields(state, part)) changed = true;
-        if (setField(state, 'known', true)) changed = true;
+        Object.assign(state, part);
+        state.known = true;
       }
       if (ha?.connected) {
-        if (assignFields(state, {
-          online: reading?.online === true,
-          stale: false,
-          status: reading?.online ? 'live' : 'unavailable',
-          controlEnabled: reading?.online === true,
-        })) changed = true;
+        state.online = reading?.online === true;
+        state.stale = false;
+        state.status = reading?.online ? 'live' : 'unavailable';
+        state.controlEnabled = reading?.online === true;
       } else {
-        const stale = state.known === true;
-        if (assignFields(state, {
-          online: false,
-          stale,
-          status: stale ? 'stale' : 'disconnected',
-          controlEnabled: false,
-        })) changed = true;
+        state.online = false;
+        state.stale = state.known === true;
+        state.status = state.stale ? 'stale' : 'disconnected';
+        state.controlEnabled = false;
       }
       const pending = pendingCommands.get(`${section}:${device.id}`);
       if (pending) {
-        if (assignFields(state, pending.patch)) changed = true;
-        if (setField(state, 'pending', true)) changed = true;
-      } else if (setField(state, 'pending', false)) {
-        changed = true;
-      }
+        Object.assign(state, pending.patch);
+        state.pending = true;
+      } else state.pending = false;
     }
   }
-  if (home.connection) {
-    const anyStale = Object.values(home.state.lights).concat(Object.values(home.state.acs)).some(s => s.stale);
-    if (setField(home.connection, 'stale', anyStale)) changed = true;
-  }
-  return changed;
+  if (home.connection) home.connection.stale = Object.values(home.state.lights).concat(Object.values(home.state.acs)).some(s => s.stale);
 }
 
 function setHAState(state) {
   if (!state?.entity_id) return;
   haStates.set(state.entity_id, state);
-  if (!ha?.connected || !home) return; // The initial snapshot is applied once after authentication.
-  if (!watchedEntities.has(state.entity_id)) return;
-  const changed = refreshLinkedStates(true);
+  if (!ha?.connected || !home || !watchedEntities.has(state.entity_id)) return;
   const config = homeConfig || normalize(home.plan);
+  const affected = [];
   for (const [section, devices] of [['lights', config.lights], ['acs', config.acs]]) {
     for (const device of devices) {
-      if (linkOf(device)?.id === state.entity_id) reconcilePending(`${section}:${device.id}`, state);
+      const link = linkOf(device);
+      if (link?.id === state.entity_id || (section === 'acs' && device.sensor?.id === state.entity_id)) {
+        affected.push({ section, id: device.id, state: home.state[section][device.id], isLink: link?.id === state.entity_id });
+      }
     }
   }
-  if (changed) saveCachedState();
+  const before = JSON.stringify([home.connection?.stale, ...affected.map(a => a.state)]);
+  refreshLinkedStates(true);
+  for (const item of affected) {
+    if (item.isLink) reconcilePending(`${item.section}:${item.id}`, state);
+  }
+  if (JSON.stringify([home.connection?.stale, ...affected.map(a => a.state)]) !== before) saveCachedState();
 }
 
 function setConnectionStatus(state, label, error = null) {
