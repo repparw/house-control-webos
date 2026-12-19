@@ -14,7 +14,7 @@ const credentials = createHACredentialStore();
 const app = /** @type {HTMLElement} */ (document.querySelector('#app'));
 const $ = (s) => document.querySelector(s);
 const icons = { House, Settings2, Lightbulb, Power, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Minus, Plus, ChevronLeft, ChevronRight, Info, HandHeart };
-function icon(name, size = 24) { return createElement(icons[name] || House, { width: size, height: size, 'stroke-width': 1.65 }); }
+function icon(name, size = 24) { return createElement(icons[name] || House, { width: size, height: size, 'stroke-width': 1.65, 'aria-hidden': 'true', focusable: 'false' }); }
 function button(label, name, action, cls = '') {
   const b = el('button', cls); b.type = 'button'; b.setAttribute('aria-label', label);
   if (name) b.append(icon(name)); if (label) b.append(el('span', '', label)); b.onclick = action; return b;
@@ -30,11 +30,24 @@ const appVersion = () => bundle?.appVersion || (typeof __APP_VERSION__ === 'stri
 // Small TV chips (2 GB, 4 cores) draw the 3D view at a lower internal resolution; the UI stays sharp.
 const RES = (navigator.deviceMemory || 4) <= 2 || (navigator.hardwareConcurrency || 8) <= 4 ? 0.62 : 1;
 function toast(message) { const n = $('#toast'); if (!n) return; n.textContent = message; n.classList.add('visible'); clearTimeout(toastTimer); toastTimer = setTimeout(() => n.classList.remove('visible'), 4500); }
+function sameValue(a, b) {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+}
 function emit() { for (const fn of store.listeners) fn({ type: 'bulk', remote: true }); }
 function apply(next) {
-  bundle = next; online = Boolean(next.controlReady);
-  const changed = JSON.stringify(store.state) !== JSON.stringify(next.state);
-  store.state = structuredClone(next.state); if (changed) emit(); update();
+  const stateChanged = !sameValue(store.state, next.state);
+  const uiChanged = stateChanged
+    || online !== Boolean(next.controlReady)
+    || !sameValue(bundle?.connection, next.connection)
+    || !sameValue(bundle?.operation, next.operation);
+  bundle = next; online = Boolean(next.controlReady); store.state = next.state;
+  if (stateChanged) emit();
+  if (uiChanged) update();
   const op = next.operation;
   if (op?.finishedAt && op.failed && op.id !== reportedOperation) {
     reportedOperation = op.id;
@@ -91,10 +104,13 @@ function renderDevices() {
     const dial = el('div', 'climate-dial');
     const minus = button(`Lower ${unitName} temperature`, 'Minus', () => { const n = store.state.acs[d.id].target; if (n > d.min) command({ kind: 'acTarget', id: d.id, target: n - 1 }); }, 'step icon-button');
     const target = el('div', 'temperature');
+    target.setAttribute('role', 'status');
+    target.setAttribute('aria-live', 'polite');
+    target.setAttribute('aria-atomic', 'true');
     const plus = button(`Raise ${unitName} temperature`, 'Plus', () => { const n = store.state.acs[d.id].target; if (n < d.max) command({ kind: 'acTarget', id: d.id, target: n + 1 }); }, 'step icon-button');
     dial.append(minus, target, plus);
     const info = el('div', 'climate-info'); const mode = el('span'); const current = el('span'); info.append(mode, current);
-    card.append(top, dial, info); list.append(card); acNodes.set(d.id, { card, power, name, target, mode, current, minus, plus });
+    card.append(top, dial, info); list.append(card); acNodes.set(d.id, { card, power, name, target, targetText: '', mode, current, minus, plus });
   }
   for (const d of lights) {
     const b = el('button', 'light-row'); b.type = 'button';
@@ -154,7 +170,11 @@ function update() {
     n.minus.setAttribute('aria-label', `Lower ${unitName} temperature`);
     n.plus.setAttribute('aria-label', `Raise ${unitName} temperature`);
     n.card.classList.toggle('on', s.on); n.power.setAttribute('aria-pressed', String(s.on));
-    n.target.replaceChildren(document.createTextNode(s.target), el('span', '', '°'));
+    const targetText = `${s.target}°`;
+    if (n.targetText !== targetText) {
+      n.targetText = targetText;
+      n.target.replaceChildren(document.createTextNode(String(s.target)), el('span', '', '°'));
+    }
     n.mode.textContent = s.on ? modes[s.mode] || s.mode : 'Off';
     n.current.textContent = Number.isFinite(s.roomTemp) ? `${Math.round(s.roomTemp * 10) / 10}° in room` : 'No sensor';
     const status = deviceStatus(s);
@@ -226,11 +246,11 @@ function render() {
   const summary = el('p', 'summary'); summary.id = 'summary';
   const status = el('p'); status.id = 'status';
   caption.append(title, summary, status);
-  const canvas = el('canvas'); canvas.id = 'world'; canvas.setAttribute('aria-label', 'Interactive 3D home model');
-  const orbit = button('Explore in 3D', 'Rotate3d', () => { orbiting = !orbiting; orbit.classList.toggle('active', orbiting); toast(orbiting ? 'Arrow keys rotate · +/- zoom · 0 reset · OK or Back to finish' : 'Remote navigation'); }, 'orbit-button'); orbit.id = 'orbit';
+  const canvas = el('canvas'); canvas.id = 'world'; canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'Interactive 3D home model');
+  const orbit = button('Explore in 3D', 'Rotate3d', () => { orbiting = !orbiting; orbit.classList.toggle('active', orbiting); orbit.setAttribute('aria-pressed', String(orbiting)); toast(orbiting ? 'Arrow keys rotate · +/- zoom · 0 reset · OK or Back to finish' : 'Remote navigation'); }, 'orbit-button'); orbit.id = 'orbit'; orbit.setAttribute('aria-pressed', 'false');
   orbiting = false; setCameraZoom(1, false);
   stage.append(canvas, caption, orbit);
-  const aside = el('aside', 'controls'); const heading = el('div', 'controls-heading'); const count = el('span'); count.id = 'device-count'; heading.append(el('h2', '', 'Devices'), count);
+  const aside = el('aside', 'controls'); aside.setAttribute('aria-labelledby', 'controls-heading'); const heading = el('div', 'controls-heading'); const controlsTitle = el('h2', '', 'Devices'); controlsTitle.id = 'controls-heading'; const count = el('span'); count.id = 'device-count'; heading.append(controlsTitle, count);
   const off = button('Lights off', 'Power', () => command({ kind: room === 'all' ? 'allLights' : 'room', ...(room === 'all' ? {} : { id: room }), on: false }), 'all-off'); off.id = 'all-off';
   const filters = el('div', 'device-filters');
   for (const [kind, label, name] of [['lights', 'Lighting', 'Lightbulb'], ['acs', 'Climate', 'Snowflake']]) {
@@ -238,7 +258,7 @@ function render() {
   }
   const list = el('div', 'device-list'); list.id = 'device-list'; aside.append(heading, filters, off, list);
   layout.append(stage, aside);
-  const scenes = el('section', 'scenes'); const sceneTitle = el('div', 'scene-heading'); sceneTitle.append(el('h2', '', 'Scenes'));
+  const scenes = el('section', 'scenes'); scenes.setAttribute('aria-labelledby', 'scenes-heading'); const sceneTitle = el('div', 'scene-heading'); const scenesHeading = el('h2', '', 'Scenes'); scenesHeading.id = 'scenes-heading'; sceneTitle.append(scenesHeading);
   const sceneList = el('div', 'scene-list');
   for (const s of config.scenes) { const b = button(s.name, sceneIcon(s), () => command({ kind: 'scene', id: s.id }), 'scene-button'); sceneList.append(b); sceneNodes.set(s.id, b); }
   if (!config.scenes.length) sceneList.append(el('p', 'empty', 'No scenes in this floor plan. Add scenes in your floor-plan JSON.'));

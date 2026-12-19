@@ -191,7 +191,7 @@ async function performChange(runtime, item) {
   let resolve, reject;
   const completion = new Promise((res, rej) => { resolve = res; reject = rej; });
   const pending = {
-    key, section, id: device.id, name, patch: diff,
+    key, section, id: device.id, entityId: link.id, name, patch: diff,
     authority: reading[section === 'lights' ? 'light' : 'ac'],
     startedAt: Date.now(), serviceSettled: false, confirmed: false,
     resolve, reject, timer: null,
