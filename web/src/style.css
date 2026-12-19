@@ -76,46 +76,49 @@ body{background:var(--backdrop);background-color:var(--canvas);color:var(--text)
 :root[data-theme=oled],:root[data-theme=night]{background-color:#000}
 :root[data-theme=oled] body,:root[data-theme=night] body{background-color:#000}
 :root[data-theme=day],:root[data-theme=day] body{background-color:#e9eaed}
+/* Semantic non-text contrast tokens (kept separate from base :root tokens). */
+:root,:root[data-theme=oled],:root[data-theme=night]{--control-surface:rgba(255,255,255,.06);--control-border:rgba(255,255,255,.14);--control-border-active:rgba(255,255,255,.42);--input-border:rgba(255,255,255,.38);--icon-muted:rgba(240,240,243,.62);--toggle-track-off:#666c78;--toggle-knob-off:#ffffff;--toggle-track-on:#34c759;--toggle-knob-on:#0b120e}
+:root[data-theme=day]{--control-surface:rgba(255,255,255,.80);--control-border:rgba(29,29,31,.58);--control-border-active:rgba(29,29,31,.72);--input-border:rgba(29,29,31,.58);--icon-muted:rgba(29,29,31,.64);--toggle-track-off:#666c78;--toggle-knob-off:#ffffff;--toggle-track-on:#1b7f36;--toggle-knob-on:#ffffff}
 #status,#status.offline{display:inline-flex;align-items:center;gap:.5rem;width:max-content;background:var(--glass);color:var(--text-2);padding:.4rem .8rem;border-radius:1rem;font-size:.72rem;margin:.9rem 0 0}
 #status:before{background:var(--green);box-shadow:none}#status.offline:before{background:var(--amber)}
 .logo{background:var(--glass);border:1px solid var(--line);color:var(--text)}
-.sync-button{background:var(--glass);border:1px solid var(--line);color:var(--text)}
+.sync-button{background:var(--control-surface);border:1px solid var(--control-border);color:var(--text)}
 #clock{color:var(--text)}
 .rooms{background:var(--glass)}
 .room-tab{color:var(--text-2)}.room-tab.selected{background:var(--glass-2);color:var(--text)}
 .stage-caption h1{color:var(--text)}
 .summary{margin:.5rem 0 0;color:var(--text-2)}
-.orbit-button{background:var(--glass);border:1px solid var(--line);color:var(--text)}
+.orbit-button{background:var(--control-surface);border:1px solid var(--control-border);color:var(--text)}
 .controls{background:var(--panel);border:1px solid var(--line)}
 .controls h2,.scenes h2{color:var(--text)}
 .controls-heading>span{background:var(--glass);color:var(--text-2)}
 .device-filters{background:var(--well)}.device-filter{color:var(--text-2)}.device-filter.selected{background:var(--glass-2);color:var(--text)}
-.all-off{background:var(--glass);color:var(--text)}
+.all-off{background:var(--control-surface);border:1px solid var(--control-border);color:var(--text)}
 .light-row{background:var(--glass)}
-.light-icon{background:var(--glass);color:var(--text-3)}
+.light-icon{background:var(--glass);color:var(--icon-muted)}
 .on .light-icon{background:var(--warm-bg);color:var(--warm);box-shadow:none}
 .light-title strong{color:var(--text)}.light-title small,.on .light-title small{color:var(--text-3)}.on .light-title small{color:var(--text-2)}
-.toggle{background:var(--well)}:root[data-theme=oled] .toggle,:root[data-theme=night] .toggle{background:rgba(255,255,255,.18)}
+.toggle{background:var(--toggle-track-off)}.toggle i{background:var(--toggle-knob-off)}.on .toggle{background:var(--toggle-track-on)}.on .toggle i{background:var(--toggle-knob-on)}
 .climate-card{background:var(--glass)}.device-room,.climate-info,.climate-info span:first-child,.temperature span{color:var(--text-2)}
-.step{background:var(--glass);border:1px solid var(--line);color:var(--text)}.power{color:var(--text-2);border:1px solid var(--line)}
+.icon-button{background:var(--control-surface)}.step{background:var(--control-surface);border:1px solid var(--control-border);color:var(--text)}.power{background:var(--control-surface);color:var(--text-2);border:1px solid var(--control-border)}
 .on .power{background:var(--fbg);color:var(--fink);border-color:transparent}
-.scene-button{background:var(--glass);border:1px solid var(--line);color:var(--text)}
+.scene-button{background:var(--control-surface);border:1px solid var(--control-border);color:var(--text)}
 .scene-button.active{background:var(--warm-bg);border-color:var(--warm);color:var(--text)}.scene-button.active svg{color:var(--warm)}
 .empty{color:var(--text-3)}
+:is(.sync-button,.orbit-button,.all-off,.step,.power,.scene-button,.secondary,.light-preset):not(.active,[aria-pressed="true"]):is(:hover,:active){border-color:var(--control-border-active)}
 button:focus-visible{background:var(--fbg)!important;color:var(--fink)!important;box-shadow:0 .5rem 1.5rem rgba(0,0,0,.26),0 0 0 .14rem var(--ring)}
 button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fink)!important}
 .light-row:focus-visible .light-title small{color:var(--fink);opacity:.62}
 .light-row:focus-visible .light-icon{background:rgba(127,127,127,.18);color:var(--fink)}
 .light-row:focus-visible.on .light-icon{background:#ffe2b3;color:#7a4a00}
-.light-row:focus-visible .toggle{background:rgba(127,127,127,.32)}.light-row:focus-visible.on .toggle{background:var(--green)}
+.light-row:focus-visible .toggle{background:var(--toggle-track-off)}.light-row:focus-visible .toggle i{background:var(--toggle-knob-off)}.light-row:focus-visible.on .toggle{background:var(--toggle-track-on)}.light-row:focus-visible.on .toggle i{background:var(--toggle-knob-on)}
 .toast{background:var(--fbg);color:var(--fink)}
 .modal-backdrop{background:var(--scrim)}
 .sync-panel{background:var(--solid);border:1px solid var(--line);color:var(--text);box-shadow:0 30px 100px rgba(0,0,0,.35)}
 .back-button{color:var(--text-2)}.sync-description,.sync-content p,.setup p{color:var(--text-2)}.sync-note,.standalone-content>.sync-note,.sync-content .sync-note,.import-row,.donation-network,.about-links li>span:not(.about-link){color:var(--text-3)}
 .sync-state{color:var(--text-2);border-top-color:var(--line)}
-.primary{background:var(--fbg);color:var(--fink)}.secondary{background:var(--glass-2);color:var(--text)}
-:root[data-theme=day] .secondary{background:rgba(0,0,0,.06)}
-.login-form label{color:var(--text-2)}.login-form input{background:var(--glass);border:1px solid var(--line);color:var(--text)}.login-form input:focus{outline:3px solid var(--text)}
+.primary{background:var(--fbg);color:var(--fink)}.secondary{background:var(--control-surface);border:1px solid var(--control-border);color:var(--text)}
+.login-form label{color:var(--text-2)}.login-form input{background:var(--control-surface);border:1px solid var(--input-border);color:var(--text)}.login-form input:focus{outline:3px solid var(--text)}
 .donation{background:var(--glass);border:1px solid var(--line)}.donation-address,.about-link{color:var(--text)}.donation:focus-visible{outline:.2rem solid var(--text)}
 .render-error{background:var(--solid);border-color:var(--line)}
 .setup-error,.setup .setup-error{color:var(--amber)}
@@ -173,7 +176,9 @@ button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fi
   #status,#status.offline{max-width:100%;font-size:.68rem;white-space:normal}
 }
 .stage-caption .summary{display:block;font-size:1rem;color:var(--text-2);margin:.55rem 0 0}
-:root .light-row.on .toggle{background:var(--green)}
+:root .light-row.on .toggle{background:var(--toggle-track-on)}:root .light-row.on .toggle i{background:var(--toggle-knob-on)}
+:root .light-row:focus-visible.on .toggle{background:#1b7f36}:root .light-row:focus-visible.on .toggle i{background:#ffffff}
+:root[data-theme=day] .light-row:focus-visible.on .toggle{background:#34c759}:root[data-theme=day] .light-row:focus-visible.on .toggle i{background:#0b120e}
 /* While the bundle loads only the canvas colour shows (index.html picks OLED or day); the page then fades in. */
 #app>header,#app>.layout,#app>.scenes{animation:hc-in .45s cubic-bezier(.22,1,.36,1) both}@keyframes hc-in{from{opacity:0}}
 
@@ -208,7 +213,7 @@ button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fi
 .light-step .step-sign{line-height:1}
 .light-readout{min-width:5rem;text-align:center;font-size:1.45rem;font-variant-numeric:tabular-nums;font-weight:600;color:var(--text)}
 .light-presets{display:flex;gap:.4rem;justify-content:center}
-.light-preset{flex:1 1 0;min-width:3.6rem;min-height:2.3rem;padding:.35rem .2rem;border-radius:.85rem;background:var(--glass);border:1px solid var(--line);color:var(--text-2);font-size:.82rem;font-weight:550}
+.light-preset{flex:1 1 0;min-width:3.6rem;min-height:2.3rem;padding:.35rem .2rem;border-radius:.85rem;background:var(--control-surface);border:1px solid var(--control-border);color:var(--text-2);font-size:.82rem;font-weight:550}
 .light-preset[aria-pressed="true"]{background:var(--fbg);color:var(--fink);border-color:transparent}
 .color-swatches{display:flex;gap:.55rem;justify-content:center;flex-wrap:wrap}
 .color-swatch{width:2.4rem;height:2.4rem;padding:.22rem;border-radius:50%;background:transparent;border:2px solid transparent}

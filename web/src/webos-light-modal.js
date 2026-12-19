@@ -273,6 +273,9 @@ export function createLightControlsPanel(options = /** @type {LightPanelOptions}
     const minus = lightButton(doc, 'step light-step', 'Decrease brightness');
     minus.append(el('span', 'step-sign', '-', doc));
     const readout = el('span', 'light-readout', undefined, doc);
+    readout.setAttribute('role', 'status');
+    readout.setAttribute('aria-live', 'polite');
+    readout.setAttribute('aria-atomic', 'true');
     const plus = lightButton(doc, 'step light-step', 'Increase brightness');
     plus.append(el('span', 'step-sign', '+', doc));
 
@@ -323,6 +326,9 @@ export function createLightControlsPanel(options = /** @type {LightPanelOptions}
     const minus = lightButton(doc, 'step light-step', 'Decrease color temperature');
     minus.append(el('span', 'step-sign', '-', doc));
     const readout = el('span', 'light-readout', undefined, doc);
+    readout.setAttribute('role', 'status');
+    readout.setAttribute('aria-live', 'polite');
+    readout.setAttribute('aria-atomic', 'true');
     const plus = lightButton(doc, 'step light-step', 'Increase color temperature');
     plus.append(el('span', 'step-sign', '+', doc));
 
@@ -393,8 +399,9 @@ export function createLightControlsPanel(options = /** @type {LightPanelOptions}
 
     if (brightnessReadout) {
       const brightness = Number.isFinite(state.brightness) ? state.brightness : 0.75;
-      brightnessReadout.textContent = `${Math.round(brightness * 100)}%`;
       const percent = Math.round(brightness * 100);
+      const text = `${percent}%`;
+      if (brightnessReadout.textContent !== text) brightnessReadout.textContent = text;
       for (const preset of brightnessPresets) {
         preset.setAttribute('aria-pressed', String(percent === Math.round(Number(preset.dataset.value) * 100)));
       }
@@ -402,8 +409,9 @@ export function createLightControlsPanel(options = /** @type {LightPanelOptions}
 
     if (tempReadout) {
       const temp = tempOr(state, tempFallback);
-      tempReadout.textContent = `${Math.round(temp)}K`;
       const kelvin = Math.round(temp);
+      const text = `${kelvin}K`;
+      if (tempReadout.textContent !== text) tempReadout.textContent = text;
       for (const preset of tempPresets) {
         preset.setAttribute('aria-pressed', String(kelvin === Number(preset.dataset.value)));
       }

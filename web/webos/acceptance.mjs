@@ -13,58 +13,19 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { constants, existsSync, readdirSync } from 'node:fs';
-import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import { homedir, tmpdir } from 'node:os';
-import { delimiter, extname, join } from 'node:path';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { findChromium as findE2eChromium } from '../e2e/chromium.mjs';
+import { createDistServer, verifyDist } from '../e2e/dist-server.mjs';
 
 const dist = new URL('../dist/', import.meta.url);
-const html = await readFile(new URL('index.html', dist), 'utf8');
-assert.match(html, /src="\.\/webostv\/webOSTV.js"/, 'Run pnpm run build:webos first');
-for (const file of ['LICENSE', 'UPSTREAM-LICENSE', 'webostv/webOSTV.js', 'webostv/LICENSE-2.0.txt']) await readFile(new URL(file, dist));
+await verifyDist(dist);
 const { version } = JSON.parse(await readFile(new URL('appinfo.json', dist), 'utf8'));
 
-async function executable(path) {
-  return access(path, constants.X_OK).then(() => true, () => false);
-}
-
-function compareVersions(a, b) {
-  const pa = a.split('.').map(Number);
-  const pb = b.split('.').map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
-  }
-  return 0;
-}
-
 export async function findChromium(env = process.env) {
-  if (env.CHROMIUM) return { command: env.CHROMIUM, env };
-  const home = env.HOME || homedir();
-  const shells = join(home, '.t3', 'tools', 'chrome-headless-shell');
-  if (existsSync(shells)) {
-    const candidates = [];
-    for (const entry of readdirSync(shells, { recursive: true, withFileTypes: true })) {
-      const path = join(entry.parentPath, entry.name);
-      const version = /(?:^|[\\/])(\d+(?:\.\d+){1,3})(?:[\\/]|$)/.exec(path.slice(shells.length))?.[1];
-      if (entry.name === 'chrome-headless-shell' && !entry.isDirectory() && version && await executable(path)) {
-        candidates.push({ path, version });
-      }
-    }
-    candidates.sort((a, b) => compareVersions(b.version, a.version));
-    if (candidates.length) {
-      const libs = join(home, '.t3', 'chrome-libs');
-      const libraryPath = existsSync(libs) ? [libs, env.LD_LIBRARY_PATH].filter(Boolean).join(delimiter) : env.LD_LIBRARY_PATH;
-      return { command: candidates[0].path, env: { ...env, ...(libraryPath ? { LD_LIBRARY_PATH: libraryPath } : {}) } };
-    }
-  }
-  for (const name of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']) {
-    for (const dir of (env.PATH || '').split(delimiter).filter(Boolean)) {
-      if (await executable(join(dir, name))) return { command: join(dir, name), env };
-    }
-  }
-  throw new Error('No Chromium found. Fix: set CHROMIUM=/path/to/chromium, or install chromium or google-chrome on PATH.');
+  return findE2eChromium(env, ['CHROMIUM']);
 }
 
 const plan = {
@@ -81,27 +42,12 @@ const plan = {
   ],
 };
 
-const contentTypes = {
-  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
-  '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png',
-};
 const requestedJs = new Set();
-const server = createServer(async (request, response) => {
-  const path = request.url === '/' ? 'index.html' : request.url.slice(1);
-  if (!/^[\w-]+(?:\/[\w-]+)*\.[\w]+$/.test(path)) {
-    response.writeHead(404).end();
-    return;
-  }
-  try {
-    const body = await readFile(new URL(path, dist));
+const server = createDistServer(dist, {
+  csp: "connect-src 'self'; default-src 'self' 'unsafe-inline' data:",
+  onServe(path) {
     if (path.endsWith('.js')) requestedJs.add(path);
-    response.writeHead(200, {
-      'Content-Type': contentTypes[extname(path)] ?? 'application/octet-stream',
-      'Content-Security-Policy': "connect-src 'self'; default-src 'self' 'unsafe-inline' data:",
-    }).end(body);
-  } catch {
-    response.writeHead(404).end();
-  }
+  },
 });
 
 async function until(label, condition) {

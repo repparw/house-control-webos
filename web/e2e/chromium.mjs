@@ -1,12 +1,11 @@
-// Chromium discovery for the Playwright E2E suite. Same proven order as
-// webos/acceptance.mjs findChromium(): $CHROMIUM /
-// $PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, the newest $HOME/.t3/tools/chrome-headless-shell
-// (with $HOME/.t3/chrome-libs on LD_LIBRARY_PATH when present), then google-chrome,
-// google-chrome-stable, chromium or chromium-browser on PATH. Chrome is preferred on
-// PATH because GitHub's ubuntu-24.04 runners ship a snapshot Chromium that cannot
-// start under their AppArmor user-namespace policy (actions/runner-images#12096).
-// Keep the two
-// implementations in sync; Playwright never downloads its own browsers.
+// Shared Chromium discovery for the Playwright E2E and webOS acceptance suites.
+// Checks $CHROMIUM (and $PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH by default), the
+// newest $HOME/.t3/tools/chrome-headless-shell (with $HOME/.t3/chrome-libs on
+// LD_LIBRARY_PATH when present), then google-chrome, google-chrome-stable,
+// chromium or chromium-browser on PATH. Chrome is preferred on PATH because
+// GitHub's ubuntu-24.04 runners ship a snapshot Chromium that cannot start
+// under their AppArmor user-namespace policy (actions/runner-images#12096).
+// Playwright never downloads its own browsers.
 import { constants, existsSync, readdirSync } from 'node:fs';
 import { access } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -25,9 +24,13 @@ async function executable(path) {
   return access(path, constants.X_OK).then(() => true, () => false);
 }
 
-export async function findChromium(env = process.env) {
-  if (env.CHROMIUM) return { command: env.CHROMIUM, env };
-  if (env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) return { command: env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, env };
+export async function findChromium(
+  env = process.env,
+  envVars = ['CHROMIUM', 'PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH'],
+) {
+  for (const name of envVars) {
+    if (env[name]) return { command: env[name], env };
+  }
   const home = env.HOME || homedir();
   const shells = join(home, '.t3', 'tools', 'chrome-headless-shell');
   if (existsSync(shells)) {
