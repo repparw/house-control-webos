@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { webosAPI } from '../src/webos.js';
 
@@ -489,4 +489,72 @@ test('treats mixed-case hex colors as equal when diffing and confirming light co
   assert.equal(current.state.lights.ha.color, '#aa44cc');
   assert.equal(current.operation.status, 'complete');
   await webosAPI('/api/webos/ha/disconnect', {});
+});
+
+test('times out unconfirmed commands with COMMAND_TIMEOUT and refreshes Home Assistant state', async () => {
+  const flush = async (rounds = 10) => {
+    for (let i = 0; i < rounds; i++) await new Promise(resolve => setImmediate(resolve));
+  };
+  await install(labeledPlan(), [labeledState()]);
+  await connect();
+  const socket = FakeSocket.instances[0];
+  const snapshotsBefore = socket.sent.filter(message => message.type === 'get_states').length;
+
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const accepted = await webosAPI('/api/action', { kind: 'light', id: 'ha', on: true });
+    assert.equal(accepted.home.state.lights.ha.pending, true);
+
+    mock.timers.tick(15_000);
+    await flush();
+
+    const operation = await webosAPI('/api/webos/operation');
+    assert.equal(operation.status, 'failed');
+    assert.equal(operation.failures.length, 1);
+    assert.equal(operation.failures[0].code, 'COMMAND_TIMEOUT');
+    assert.equal(operation.failures[0].name, 'Pieza');
+    assert.match(operation.failures[0].message, /Home Assistant did not confirm the change to Pieza\./);
+
+    const current = await webosAPI('/api/home');
+    assert.equal(current.state.lights.ha.pending, false);
+    assert.equal(current.state.lights.ha.errorCode, 'COMMAND_TIMEOUT');
+    assert.equal(
+      socket.sent.filter(message => message.type === 'get_states').length,
+      snapshotsBefore + 1,
+    );
+  } finally {
+    mock.timers.reset();
+    await webosAPI('/api/webos/ha/disconnect', {});
+  }
+});
+
+test('rejects invalid acPower and out-of-range acTarget payloads with INVALID_ACTION', async () => {
+  const acPlan = plan();
+  acPlan.acs = [{
+    id: 'ac1', name: 'Living AC', room: 'room', wall: 'north', pos: [2, 0],
+    min: 16, max: 30,
+    link: { service: 'homeassistant', id: 'climate.living' },
+  }];
+  const now = new Date().toISOString();
+  await install(acPlan, [
+    { entity_id: 'light.ha', state: 'off', attributes: {}, last_updated: now },
+    { entity_id: 'climate.living', state: 'cool', attributes: { friendly_name: 'Living AC', temperature: 22, hvac_modes: ['off', 'cool'] }, last_updated: now },
+  ]);
+  await connect();
+  try {
+    for (const invalidOn of ['yes', 1, null, undefined]) {
+      await assert.rejects(
+        webosAPI('/api/action', { kind: 'acPower', id: 'ac1', on: invalidOn }),
+        error => error.code === 'INVALID_ACTION' && error.message === 'Expected an on/off value.',
+      );
+    }
+    for (const invalidTarget of [15, 31, Number.NaN, Number.POSITIVE_INFINITY, '22']) {
+      await assert.rejects(
+        webosAPI('/api/action', { kind: 'acTarget', id: 'ac1', target: invalidTarget }),
+        error => error.code === 'INVALID_ACTION' && error.message === 'Invalid target temperature.',
+      );
+    }
+  } finally {
+    await webosAPI('/api/webos/ha/disconnect', {});
+  }
 });

@@ -43,3 +43,35 @@ test('imported bindings remain isolated while scenes and demo reset work', async
   assert.equal((await webosAPI('/api/home')).plan.name, plan.name);
   assert.deepEqual(requests, ['./plans/demo-loft.json', './plans/demo-loft.json']);
 });
+
+test('demo actions validate acTarget bounds while preserving truthy on coercion', async () => {
+  const storage = new Map();
+  globalThis.localStorage = {
+    getItem: key => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+    removeItem: key => storage.delete(key),
+  };
+  const plan = JSON.parse(await readFile(new URL('../public/plans/demo-loft.json', import.meta.url)));
+  globalThis.fetch = async () => ({ ok: true, json: async () => structuredClone(plan) });
+  await webosAPI('/api/demo', { enabled: true });
+
+  const home = await webosAPI('/api/home');
+  const ac = home.plan.acs[0];
+  const min = ac.min ?? 16;
+  const max = ac.max ?? 30;
+
+  for (const invalidTarget of [min - 1, max + 1, Number.NaN, '22']) {
+    await assert.rejects(
+      webosAPI('/api/demo/action', { kind: 'acTarget', id: ac.id, target: invalidTarget }),
+      error => error.code === 'INVALID_ACTION' && error.message === 'Invalid target temperature.',
+    );
+  }
+
+  const valid = await webosAPI('/api/demo/action', { kind: 'acTarget', id: ac.id, target: min });
+  assert.equal(valid.home.state.acs[ac.id].target, min);
+
+  const acOn = await webosAPI('/api/demo/action', { kind: 'acPower', id: ac.id, on: 1 });
+  assert.equal(acOn.home.state.acs[ac.id].on, true);
+  const acOff = await webosAPI('/api/demo/action', { kind: 'acPower', id: ac.id, on: 0 });
+  assert.equal(acOff.home.state.acs[ac.id].on, false);
+});
