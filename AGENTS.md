@@ -9,5 +9,5 @@
 
 ## Environment rules
 
-- **TV access is opt-in.** Verify locally with `pnpm run check` from `web/`. SSH to, install on, or relaunch the LG C3 only when the user explicitly requests hardware verification.
+- **TV access is opt-in.** Verify locally with `pnpm run check` and package an `.ipk` with `pnpm run package:ipk` from `web/`. SSH to, install on, or relaunch the LG C3 only when the user explicitly requests hardware verification.
 - **Browser choice for WebGL and SSO.** The T3 embedded preview cannot create WebGL2 contexts or complete Authelia passkey sign-in. Use `pnpm run test:acceptance` (headless Chromium + SwiftShader) for automated WebGL checks, and Browse MCP for interactive WebGL or SSO pages.
