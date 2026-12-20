@@ -1,6 +1,6 @@
 import './style.css';
 import { createHACredentialStore } from './webos-credentials.js';
-import { createElement, House, Settings2, SlidersHorizontal, ChevronLeft, ChevronRight, Lightbulb, Power, Minus, Plus, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Info, HandHeart } from 'lucide';
+import { createElement, House, Settings2, SlidersHorizontal, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Lightbulb, Power, Minus, Plus, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Info, HandHeart } from 'lucide';
 import { normalize } from '@house-control/visuals/config';
 import { api } from './api.js';
 import { applyAppearance, getAppearanceMode, setAppearanceMode } from './webos-theme.js';
@@ -13,7 +13,7 @@ import { TV_RENDERER_OPTIONS } from './vendor/three/tv.js';
 const credentials = createHACredentialStore();
 const app = /** @type {HTMLElement} */ (document.querySelector('#app'));
 const $ = (s) => document.querySelector(s);
-const icons = { House, Settings2, SlidersHorizontal, Lightbulb, Power, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Minus, Plus, ChevronLeft, ChevronRight, Info, HandHeart };
+const icons = { House, Settings2, SlidersHorizontal, Lightbulb, Power, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Minus, Plus, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Info, HandHeart };
 function icon(name, size = 24) { return createElement(icons[name] || House, { width: size, height: size, 'stroke-width': 1.65, 'aria-hidden': 'true', focusable: 'false' }); }
 function button(label, name, action, cls = '') {
   const b = el('button', cls); b.type = 'button'; b.setAttribute('aria-label', label);
@@ -24,7 +24,7 @@ let config, bundle, world = null, resizeObserver = null, deviceKind = 'lights', 
 let worldMountId = 0, worldModulePromise = null, worldStatsTimer = null;
 let store = { state: { lights: {}, acs: {}, scene: null }, listeners: new Set(), on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); } };
 let lightNodes = new Map(), acNodes = new Map(), sceneNodes = new Map();
-let lightRowDetach = [], cameraZoom = 1;
+let lightRowDetach = [], cameraZoom = 1, zoomInButton = null, zoomOutButton = null;
 let toastTimer, reportedOperation;
 const appVersion = () => bundle?.appVersion || (typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '');
 // Small TV chips (2 GB, 4 cores) draw the 3D view at a lower internal resolution; the UI stays sharp.
@@ -63,13 +63,26 @@ async function command(action) {
 }
 function roomName(id) { return config.rooms.find(r => r.id === id)?.name || ''; }
 function setCameraZoom(next, applyToWorld = true) {
+  const [minZoom, maxZoom] = TV_RENDERER_OPTIONS.zoomRange;
   const clamped = stepZoom(next, 0, TV_RENDERER_OPTIONS.zoomRange);
   if (clamped !== cameraZoom) {
     cameraZoom = clamped;
     if (applyToWorld) world?.setZoom?.(cameraZoom);
   }
+  if (zoomInButton) zoomInButton.disabled = cameraZoom <= minZoom;
+  if (zoomOutButton) zoomOutButton.disabled = cameraZoom >= maxZoom;
 }
 function resetCameraView() { setCameraZoom(1, false); world?.resetView?.(); }
+function setOrbiting(next) {
+  orbiting = Boolean(next);
+  const orbit = /** @type {HTMLButtonElement | null} */ ($('#orbit'));
+  const controls = /** @type {HTMLElement | null} */ ($('#camera-controls'));
+  const shouldRefocus = !orbiting && Boolean(controls?.contains(document.activeElement));
+  orbit?.classList.toggle('active', orbiting);
+  orbit?.setAttribute('aria-pressed', String(orbiting));
+  if (controls) controls.hidden = !orbiting;
+  if (shouldRefocus) orbit?.focus({ preventScroll: true });
+}
 function selectRoom(id) {
   room = id; world?.focus(id === 'all' ? null : { kind: 'room', id }); setCameraZoom(1, false);
   for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-room]'))) {
@@ -258,9 +271,23 @@ function render() {
   const status = el('p'); status.id = 'status';
   caption.append(title, summary, status);
   const canvas = el('canvas'); canvas.id = 'world'; canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'Interactive 3D home model');
-  const orbit = button('Explore in 3D', 'Rotate3d', () => { orbiting = !orbiting; orbit.classList.toggle('active', orbiting); orbit.setAttribute('aria-pressed', String(orbiting)); toast(orbiting ? 'Arrow keys rotate · +/- zoom · 0 reset · OK or Back to finish' : 'Remote navigation'); }, 'orbit-button'); orbit.id = 'orbit'; orbit.setAttribute('aria-pressed', 'false');
+  const stageControls = el('div', 'stage-controls');
+  const orbit = button('Explore in 3D', 'Rotate3d', () => { setOrbiting(!orbiting); toast(orbiting ? 'Arrow keys rotate · +/- zoom · 0 reset · OK or Back to finish' : 'Remote navigation'); }, 'orbit-button'); orbit.id = 'orbit'; orbit.setAttribute('aria-pressed', 'false');
+  const cameraControls = el('div', 'camera-controls'); cameraControls.id = 'camera-controls'; cameraControls.setAttribute('role', 'toolbar'); cameraControls.setAttribute('aria-label', '3D camera controls'); cameraControls.hidden = true;
+  zoomInButton = button('Zoom in', 'Plus', () => setCameraZoom(cameraZoom - 0.1), 'camera-button icon-button');
+  zoomOutButton = button('Zoom out', 'Minus', () => setCameraZoom(cameraZoom + 0.1), 'camera-button icon-button');
+  cameraControls.append(
+    button('Rotate left', 'ChevronLeft', () => world?.orbit?.(-4, 0), 'camera-button icon-button'),
+    button('Rotate right', 'ChevronRight', () => world?.orbit?.(4, 0), 'camera-button icon-button'),
+    button('Tilt up', 'ChevronUp', () => world?.orbit?.(0, 3), 'camera-button icon-button'),
+    button('Tilt down', 'ChevronDown', () => world?.orbit?.(0, -3), 'camera-button icon-button'),
+    zoomInButton,
+    zoomOutButton,
+    button('Reset view', 'RefreshCw', () => resetCameraView(), 'camera-button icon-button'),
+  );
+  stageControls.append(orbit, cameraControls);
   orbiting = false; setCameraZoom(1, false);
-  stage.append(canvas, caption, orbit);
+  stage.append(canvas, caption, stageControls);
   const aside = el('aside', 'controls'); aside.setAttribute('aria-labelledby', 'controls-heading'); const heading = el('div', 'controls-heading'); const controlsTitle = el('h2', '', 'Devices'); controlsTitle.id = 'controls-heading'; const count = el('span'); count.id = 'device-count'; heading.append(controlsTitle, count);
   const off = button('Lights off', 'Power', () => command({ kind: room === 'all' ? 'allLights' : 'room', ...(room === 'all' ? {} : { id: room }), on: false }), 'all-off'); off.id = 'all-off';
   const filters = el('div', 'device-filters');
@@ -297,11 +324,12 @@ const modals = createModalController({
 attachNavigation({
   app, sceneNodes, selectRoom, closeModal: () => modals.closeModal(), handleBack: () => modals.handleBack(),
   get modal() { return modals.modal; }, get room() { return room; }, get deviceKind() { return deviceKind; },
-  get orbiting() { return orbiting; }, set orbiting(value) { orbiting = value; }, get world() { return world; },
+  get orbiting() { return orbiting; }, set orbiting(value) { setOrbiting(value); }, get world() { return world; },
   zoomIn: () => setCameraZoom(cameraZoom - 0.1), zoomOut: () => setCameraZoom(cameraZoom + 0.1), resetView: resetCameraView,
 });
 function showSetup(error) {
   disposeWorld();
+  zoomInButton = null; zoomOutButton = null;
   app.replaceChildren();
   const box = el('div', 'setup');
   box.append(icon('House', 58), el('h1', '', 'House Control for webOS'), el('p', '', 'Could not load your home. Retry or open Settings to import a floor plan and connect Home Assistant.'), el('p', 'setup-error', error.message), button('Try again', 'RefreshCw', () => location.reload(), 'primary'));

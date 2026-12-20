@@ -105,7 +105,7 @@ body{background:var(--backdrop);background-color:var(--canvas);color:var(--text)
 .scene-button{background:var(--control-surface);border:1px solid var(--control-border);color:var(--text)}
 .scene-button.active{background:var(--warm-bg);border-color:var(--warm);color:var(--text)}.scene-button.active svg{color:var(--warm)}
 .empty{color:var(--text-3)}
-:is(.sync-button,.orbit-button,.all-off,.step,.power,.scene-button,.secondary,.light-preset):not(.active,[aria-pressed="true"]):is(:hover,:active){border-color:var(--control-border-active)}
+:is(.sync-button,.orbit-button,.camera-button,.all-off,.step,.power,.scene-button,.secondary,.light-preset):not(.active,[aria-pressed="true"]):is(:hover,:active){border-color:var(--control-border-active)}
 button:focus-visible{background:var(--fbg)!important;color:var(--fink)!important;box-shadow:0 .5rem 1.5rem rgba(0,0,0,.26),0 0 0 .14rem var(--ring)}
 button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fink)!important}
 .light-row:focus-visible .light-title small{color:var(--fink);opacity:.62}
@@ -219,3 +219,16 @@ button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fi
 .color-swatch{width:2.4rem;height:2.4rem;padding:.22rem;border-radius:50%;background:transparent;border:2px solid transparent}
 .color-swatch[aria-pressed="true"]{border-color:var(--text);background:var(--glass)}
 .color-dot{display:block;width:100%;height:100%;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
+
+/* ---- Single-pointer 3D camera toolbar beside Explore in 3D ---- */
+.stage-controls{position:absolute;left:.1rem;bottom:.6rem;max-width:calc(100% - .2rem);display:flex;align-items:center;gap:.55rem;z-index:2;pointer-events:none}
+.stage-controls>*{pointer-events:auto}
+.stage-controls .orbit-button{position:static;left:auto;right:auto;bottom:auto}
+.camera-controls{display:flex;align-items:center;gap:.4rem}
+.camera-controls[hidden]{display:none}
+.camera-button{width:2.4rem;height:2.4rem;min-width:24px;min-height:24px;background:var(--control-surface);border:1px solid var(--control-border);color:var(--text)}
+.camera-button svg{width:1.1rem;height:1.1rem}
+@media(max-aspect-ratio:1/1){
+  .stage-controls{left:.2rem;bottom:.6rem;max-width:calc(100% - .4rem);flex-wrap:wrap;gap:.45rem}
+  .camera-controls{flex-wrap:wrap}
+}
