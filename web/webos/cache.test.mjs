@@ -1,7 +1,9 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { fingerprint, restoreCachedState, serializeStateCache, snapshotDeviceState, deviceStateChanged, createStateCache } from '../src/webos-cache.js';
+import { normalize } from '@house-control/visuals/config';
+import { fingerprint, restoreDeviceStates, restoreCachedState, serializeStateCache, snapshotDeviceState, deviceStateChanged, createStateCache } from '../src/webos-cache.js';
+import { makeHome, restoreCachedState as restoreRuntimeCachedState, STATE_KEY as RUNTIME_STATE_KEY } from '../src/webos-state.js';
 
 const STATE_KEY = 'house-control:webos:state:v1';
 const demoLoftPlan = JSON.parse(await readFile(new URL('../public/plans/demo-loft.json', import.meta.url), 'utf8'));
@@ -206,5 +208,122 @@ test('createStateCache does not emit duplicate weboshomechange after cancel and 
   } finally {
     cache.cancel();
     globalThis.window = prevWindow;
+  }
+});
+
+test('restoreCachedState skips normalize when config is provided and runtime wrapper forwards runtime.config', () => {
+  const plan = linkedDemoPlan();
+  const config = normalize(plan);
+  const linkedId = plan.lights[0].id;
+  const simId = plan.lights[1].id;
+  const unnormalizablePlan = { name: 'sentinel-not-normalizable', rooms: [] };
+  const payload = JSON.stringify({
+    version: 2,
+    planFingerprint: fingerprint(unnormalizablePlan),
+    state: {
+      lights: {
+        [linkedId]: { on: true, brightness: 0.8, displayName: 'Cached Loft', known: true },
+        [simId]: { on: false, brightness: 0.2 },
+      },
+      acs: {},
+    },
+  });
+  const makeTarget = () => ({
+    plan: unnormalizablePlan,
+    state: {
+      lights: {
+        [linkedId]: { on: false, brightness: 0.75, known: false, stale: false },
+        [simId]: { on: true, brightness: 0.75 },
+      },
+      acs: {},
+    },
+  });
+
+  // Calling with 3 arguments falls back to normalize(home.plan) and throws on invalid plan.
+  assert.throws(() => restoreCachedState(makeTarget(), { getItem: () => payload }, STATE_KEY));
+
+  // Passing pre-normalized config skips normalize(home.plan) and restores both simulated and linked states.
+  const target = makeTarget();
+  assert.equal(restoreCachedState(target, { getItem: () => payload }, STATE_KEY, config), true);
+  assert.equal(target.state.lights[simId].on, false);
+  assert.equal(target.state.lights[simId].brightness, 0.2);
+  assert.equal(target.state.lights[linkedId].on, true);
+  assert.equal(target.state.lights[linkedId].displayName, 'Cached Loft');
+  assert.equal(target.state.lights[linkedId].known, true);
+  assert.equal(target.state.lights[linkedId].stale, true);
+
+  // webos-state restoreCachedState(runtime) forwards runtime.config so startup does not re-normalize.
+  const prevStorage = globalThis.localStorage;
+  globalThis.localStorage = /** @type {any} */ ({
+    getItem: k => (k === RUNTIME_STATE_KEY ? payload : null),
+  });
+  try {
+    const runtime = { home: makeTarget(), config };
+    assert.equal(restoreRuntimeCachedState(runtime), true);
+    assert.equal(runtime.home.state.lights[linkedId].displayName, 'Cached Loft');
+    assert.equal(runtime.home.state.lights[simId].on, false);
+  } finally {
+    globalThis.localStorage = prevStorage;
+  }
+});
+
+test('restoreDeviceStates and plan re-import guard displayName own-property and link compatibility', () => {
+  const plan = linkedDemoPlan();
+  const linkedId = plan.lights[0].id;
+  const simId = plan.lights[1].id;
+  const acId = plan.acs[0]?.id;
+
+  // Cross-plan re-import via makeHome: linked device without displayName must not gain an own undefined displayName.
+  const runtime = { foreground: true, home: null, config: null };
+  const initial = makeHome(runtime, plan, { mode: 'standalone' });
+  initial.home.state.lights[simId].on = false;
+  initial.home.state.lights[simId].brightness = 0.25;
+  initial.home.state.lights[linkedId].on = true;
+  initial.home.state.lights[linkedId].known = true;
+  assert.equal(Object.hasOwn(initial.home.state.lights[linkedId], 'displayName'), false);
+
+  const reimported = makeHome(runtime, plan, {
+    mode: 'standalone',
+    previous: initial.home,
+    previousConfig: initial.config,
+  });
+  const carriedLinked = reimported.home.state.lights[linkedId];
+  assert.equal(carriedLinked.on, true);
+  assert.equal(carriedLinked.known, true);
+  assert.equal(carriedLinked.stale, true);
+  assert.equal(Object.hasOwn(carriedLinked, 'displayName'), false);
+  assert.equal(reimported.home.state.lights[simId].on, false);
+  assert.equal(reimported.home.state.lights[simId].brightness, 0.25);
+
+  // deviceStateChanged compares Object.keys lengths, so omitting own undefined displayName keeps equality accurate.
+  const expected = { ...snapshotDeviceState(carriedLinked) };
+  assert.equal(deviceStateChanged(expected, carriedLinked), false);
+
+  // Direct restoreDeviceStates cross-plan checks: changed HA link does not carry over, explicit displayName does.
+  const updatedPlan = structuredClone(plan);
+  updatedPlan.lights[0].link = { service: 'homeassistant', id: 'light.different_entity' };
+  const nextConfig = normalize(updatedPlan);
+  const targetState = {
+    lights: {
+      [linkedId]: { on: false, known: false, stale: false },
+      [simId]: { on: true, brightness: 0.75 },
+    },
+    acs: acId ? { [acId]: { on: false, target: 23, mode: 'cool', fan: 'auto' } } : {},
+  };
+  const prevStates = {
+    lights: {
+      [linkedId]: { on: true, displayName: 'Old Loft', known: true },
+      [simId]: { on: false, brightness: 0.4 },
+    },
+    acs: acId ? { [acId]: { on: true, target: 21, mode: 'heat', fan: 'high' } } : {},
+  };
+  restoreDeviceStates(targetState, nextConfig, prevStates, initial.config);
+  assert.equal(targetState.lights[linkedId].on, false);
+  assert.equal(Object.hasOwn(targetState.lights[linkedId], 'displayName'), false);
+  assert.equal(targetState.lights[simId].on, false);
+  assert.equal(targetState.lights[simId].brightness, 0.4);
+  if (acId) {
+    assert.equal(targetState.acs[acId].on, true);
+    assert.equal(targetState.acs[acId].target, 21);
   }
 });

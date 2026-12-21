@@ -1,10 +1,8 @@
 import { normalize, linkOf } from '@house-control/visuals/config';
 import { haReading, haLightCapabilities, isHAControlEntity } from './webos-ha.js';
 import {
-  LIGHT_STATE_KEYS,
-  AC_STATE_KEYS,
   fingerprint,
-  copyStateFields,
+  restoreDeviceStates,
   restoreCachedState as restoreCachedStateInto,
 } from './webos-cache.js';
 
@@ -56,32 +54,6 @@ function initialDeviceState(runtime, section, device) {
   };
 }
 
-function carryOverDeviceState(targetState, config, oldConfig, oldStates) {
-  for (const [section, oldDevices] of [['lights', oldConfig.lights], ['acs', oldConfig.acs]]) {
-    const oldById = new Map(oldDevices.map(d => [d.id, d]));
-    const keys = section === 'lights' ? LIGHT_STATE_KEYS : AC_STATE_KEYS;
-    for (const device of config[section]) {
-      // Device ids are unique across a plan, so a matching id in the same section is the
-      // compatibility check. A light may change its fixture type without becoming an AC.
-      const oldDevice = oldById.get(device.id);
-      if (!oldDevice) continue;
-      const oldState = oldStates?.[section]?.[device.id];
-      const oldLink = linkOf(oldDevice);
-      const newLink = linkOf(device);
-      // Local-only state survives only when the device stayed simulated and compatible.
-      if (!newLink && !oldLink) {
-        copyStateFields(targetState[section][device.id], oldState, keys);
-      // A linked display value may be retained as last-known presentation, never as authority.
-      } else if (oldState && newLink?.service === 'homeassistant' && oldLink?.service === 'homeassistant' && oldLink.id === newLink.id) {
-        copyStateFields(targetState[section][device.id], oldState, keys);
-        const state = targetState[section][device.id];
-        state.displayName = oldState.displayName;
-        state.known = state.stale = oldState.known === true;
-      }
-    }
-  }
-}
-
 export function setHome(runtime, home, config = null) {
   runtime.home = home;
   runtime.config = config;
@@ -124,13 +96,13 @@ export function makeHome(runtime, plan, options = {}) {
   };
   if (options.previous) {
     const oldConfig = options.previousConfig || normalize(options.previous.plan);
-    carryOverDeviceState(next.state, config, oldConfig, options.previous.state);
+    restoreDeviceStates(next.state, config, options.previous.state, oldConfig);
   }
   return { home: next, config };
 }
 
 export function restoreCachedState(runtime) {
-  return restoreCachedStateInto(runtime.home, storage(), STATE_KEY);
+  return restoreCachedStateInto(runtime.home, storage(), STATE_KEY, runtime.config);
 }
 
 export function saveCachedState(runtime) {
