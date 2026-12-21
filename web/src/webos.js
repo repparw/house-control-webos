@@ -6,7 +6,7 @@ import {
 import {
   snapshotDeviceState, deviceStateChanged, createStateCache,
 } from './webos-cache.js';
-import { reconcilePending, failAllPending, demoAction, liveAction } from './webos-commands.js';
+import { reconcilePending, failAllPending, liveAction } from './webos-commands.js';
 
 export class WebOSError extends Error {
   constructor(message, code = 'ADAPTER_ERROR', details = null) {
@@ -288,16 +288,16 @@ export async function webosAPI(path, body) {
   if (path === '/api/webos/ha/status') return statusHA();
   if (path === '/api/webos/ha/connect') return connectHA(body);
   if (path === '/api/webos/ha/disconnect') return disconnectHA();
-  if (path === '/api/webos/visibility' || path === '/api/webos/ha/visibility') return setForeground(body?.visible);
+  if (path === '/api/webos/visibility') return setForeground(body?.visible);
   if (path === '/api/webos/operation') return runtime.home.operation ? structuredClone(runtime.home.operation) : null;
   if (path === '/api/webos/operations') return [...runtime.operations.values()].map(operation => structuredClone(operation));
   if (path === '/api/webos/plan/preview') {
-    const raw = body?.plan ?? body?.rawPlan ?? body;
+    const raw = body?.plan ?? body;
     try { return planPreview(runtime, raw); }
     catch (error) { throw new WebOSError(error.message, 'PLAN_INVALID'); }
   }
   if (path === '/api/import') {
-    const raw = body?.plan ?? body?.rawPlan ?? body;
+    const raw = body?.plan ?? body;
     const confirmed = body?.confirm === true;
     return importPlan(raw, confirmed);
   }
@@ -309,6 +309,5 @@ export async function webosAPI(path, body) {
     return { ok: true };
   }
   if (path === '/api/action') return liveAction(runtime, body);
-  if (path === '/api/demo/action') return demoAction(runtime, body);
   throw new WebOSError('Unsupported webOS API call.', 'UNKNOWN_API');
 }

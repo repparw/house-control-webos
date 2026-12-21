@@ -1,6 +1,6 @@
 import { webosAPI } from './webos.js';
 
-export function webosVisibility(visible) {
+function webosVisibility(visible) {
   return webosAPI('/api/webos/visibility', { visible: visible !== false });
 }
 

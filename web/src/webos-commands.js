@@ -353,33 +353,6 @@ function runBatch(runtime, operation, items, options = {}) {
   });
 }
 
-export function demoAction(runtime, body) {
-  body ||= {};
-  const s = runtime.home.state, config = runtime.config;
-  if (body.kind === 'scene') {
-    const scene = config.scenes.find(d => d.id === body.id);
-    if (!scene) throw new runtime.WebOSError('Unknown scene.', 'UNKNOWN_SCENE');
-    for (const section of ['lights', 'acs'])
-      for (const [id, value] of Object.entries(s[section]))
-        Object.assign(value, scene[section]['*'] || {}, scene[section][id] || {});
-    s.scene = scene.id;
-  } else if (body.kind === 'allLights' || body.kind === 'room') {
-    if (body.kind === 'room' && !config.rooms.some(r => r.id === body.id)) throw new runtime.WebOSError('Unknown room.', 'UNKNOWN_ROOM');
-    for (const d of config.lights.filter(d => body.kind !== 'room' || d.room === body.id)) s.lights[d.id].on = !!body.on;
-    s.scene = null;
-  } else if (body.kind === 'light' && s.lights[body.id]) {
-    s.lights[body.id].on = !!body.on; s.scene = null;
-  } else if (body.kind === 'acPower' && s.acs[body.id]) {
-    s.acs[body.id].on = !!body.on; s.scene = null;
-  } else if (body.kind === 'acTarget' && s.acs[body.id]) {
-    const d = config.acs.find(d => d.id === body.id);
-    if (!Number.isFinite(body.target) || body.target < d.min || body.target > d.max) throw new runtime.WebOSError('Invalid target temperature.', 'INVALID_ACTION');
-    s.acs[body.id].target = body.target; s.scene = null;
-  } else throw new runtime.WebOSError('Unknown demo action.', 'INVALID_ACTION');
-  saveCachedState(runtime);
-  return { home: structuredClone(runtime.home) };
-}
-
 export function liveAction(runtime, body) {
   body ||= {};
   const config = runtime.config;
