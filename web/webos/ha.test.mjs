@@ -252,3 +252,99 @@ test('does not invoke onState if subscribe_events rejects after get_states succe
   assert.equal(seen.length, 0);
   assert.equal(client.connected, false);
 });
+
+test('applies null-timestamp events in arrival order during staging', async () => {
+  class NullTimestampStagingSocket extends FakeSocket {
+    send(text) {
+      const msg = JSON.parse(text);
+      this.sent.push(msg);
+      if (msg.type === 'auth') queueMicrotask(() => this.emit({ type: 'auth_ok' }));
+      else if (msg.type === 'subscribe_events') queueMicrotask(() => this.emit({
+        id: msg.id, type: 'result', success: true, result: null,
+      }));
+      else if (msg.type === 'get_states') queueMicrotask(() => {
+        const id = this.sent.find(x => x.type === 'subscribe_events').id;
+        // Timestamped event followed by a null-timestamp deletion: arrival order wins.
+        this.emit({ type: 'event', id, event: { data: {
+          entity_id: 'light.kitchen',
+          new_state: { entity_id: 'light.kitchen', state: 'on', last_updated: '2026-11-22T18:05:00Z' },
+        } } });
+        this.emit({ type: 'event', id, event: { data: {
+          entity_id: 'light.kitchen', new_state: null,
+        } } });
+        // Null-timestamp event followed by a timestamped event: arrival order wins.
+        this.emit({ type: 'event', id, event: { data: {
+          entity_id: 'switch.plug', new_state: null,
+        } } });
+        this.emit({ type: 'event', id, event: { data: {
+          entity_id: 'switch.plug',
+          new_state: { entity_id: 'switch.plug', state: 'on', last_updated: '2026-11-22T18:04:00Z' },
+        } } });
+        this.emit({ id: msg.id, type: 'result', success: true, result: [
+          { entity_id: 'light.kitchen', state: 'on', last_updated: '2026-11-22T18:04:00Z' },
+          { entity_id: 'switch.plug', state: 'off', last_updated: '2026-11-22T18:03:00Z' },
+        ] });
+      });
+    }
+  }
+  const seen = new Map();
+  const client = new HAConnection(NullTimestampStagingSocket);
+  await client.connect('192.168.0.20', 'a'.repeat(40), state => seen.set(state.entity_id, state));
+  assert.equal(seen.get('light.kitchen').state, 'unavailable');
+  assert.equal(seen.get('switch.plug').state, 'on');
+  client.close();
+});
+
+test('accepts live updates after a deleted-entity event clears the stored timestamp', async () => {
+  class TimestampedSocket extends FakeSocket {
+    send(text) {
+      const msg = JSON.parse(text);
+      this.sent.push(msg);
+      if (msg.type === 'auth') queueMicrotask(() => this.emit({ type: 'auth_ok' }));
+      else if (msg.type === 'subscribe_events') queueMicrotask(() => this.emit({
+        id: msg.id, type: 'result', success: true, result: null,
+      }));
+      else if (msg.type === 'get_states') queueMicrotask(() => this.emit({
+        id: msg.id, type: 'result', success: true, result: [
+          { entity_id: 'light.kitchen', state: 'on', last_updated: '2026-11-22T18:05:00Z' },
+        ],
+      }));
+    }
+  }
+  const seen = [];
+  const client = new HAConnection(TimestampedSocket);
+  await client.connect('192.168.0.20', 'a'.repeat(40), state => seen.push(state));
+  TimestampedSocket.last.emit({ type: 'event', id: client.subscriptionId, event: {
+    data: { entity_id: 'light.kitchen', new_state: null },
+  } });
+  assert.equal(seen.at(-1).state, 'unavailable');
+  TimestampedSocket.last.emit({ type: 'event', id: client.subscriptionId, event: {
+    data: { entity_id: 'light.kitchen', new_state: {
+      entity_id: 'light.kitchen', state: 'off', last_updated: '2026-11-22T18:04:00Z',
+    } },
+  } });
+  assert.equal(seen.at(-1).state, 'off');
+  client.close();
+});
+
+test('rejects pending requests on both socket.onclose and close()', async () => {
+  class HangingCallSocket extends FakeSocket {
+    send(text) {
+      const msg = JSON.parse(text);
+      if (msg.type === 'call_service') { this.sent.push(msg); return; }
+      super.send(text);
+    }
+  }
+  const client = new HAConnection(HangingCallSocket);
+  await client.connect('192.168.0.20', 'a'.repeat(40), () => {});
+  const onClosePending = client.call('light', 'turn_on', 'light.kitchen');
+  HangingCallSocket.last.close();
+  await assert.rejects(onClosePending, /Home Assistant disconnected\./);
+  assert.equal(client.pending.size, 0);
+
+  await client.connect('192.168.0.20', 'a'.repeat(40), () => {});
+  const closePending = client.call('light', 'turn_on', 'light.kitchen');
+  client.close();
+  await assert.rejects(closePending, /Home Assistant disconnected\./);
+  assert.equal(client.pending.size, 0);
+});
