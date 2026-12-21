@@ -43,8 +43,101 @@ test('resetting bundled demo from a single room resets room filter to Whole home
 
   await openSettings(page);
   await page.getByRole('button', { name: 'Reset bundled demo' }).click();
+  await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.getByRole('button', { name: 'Reset bundled demo' }).click();
 
   await expect(page.locator('.modal-backdrop')).toHaveCount(0);
   await expect(page.locator('#room-title')).toHaveText('Whole home');
   await expect(page.locator('[data-room="all"]')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('confirms Reset bundled demo before deleting saved floor plan and cached state', async ({ page }) => {
+  await gotoApp(page);
+  await importPlan(page, await planFile());
+  await page.getByRole('button', { name: /Spare lamp/ }).click();
+
+  const readStorage = () => page.evaluate(() => ({
+    plan: localStorage.getItem('house-control:webos:demo:v1'),
+    state: localStorage.getItem('house-control:webos:state:v1'),
+  }));
+  const before = await readStorage();
+  expect(before.plan).toBeTruthy();
+  expect(before.state).toBeTruthy();
+
+  await openSettings(page);
+  const resetTrigger = page.getByRole('button', { name: 'Reset bundled demo' });
+
+  // Canceling via Cancel preserves storage and returns focus to Reset bundled demo.
+  await resetTrigger.click();
+  const dialog = page.locator('.modal-backdrop');
+  await expect(dialog).toHaveAttribute('aria-describedby', 'webos-confirm-description');
+  await expect(page.locator('#webos-confirm-description')).toContainText('saved floor plan, cached state, and Home Assistant credentials');
+  await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
+
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('#webos-confirm-description')).toHaveCount(0);
+  await expect(resetTrigger).toBeFocused();
+  expect(await readStorage()).toEqual(before);
+
+  // Canceling via Escape preserves storage and returns focus to Reset bundled demo.
+  await resetTrigger.click();
+  await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#webos-confirm-description')).toHaveCount(0);
+  await expect(resetTrigger).toBeFocused();
+  expect(await readStorage()).toEqual(before);
+
+  // Confirming deletes both localStorage keys and restores the bundled demo.
+  await resetTrigger.click();
+  await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.getByRole('button', { name: 'Reset bundled demo' }).click();
+
+  await expect(page.locator('.modal-backdrop')).toHaveCount(0);
+  await expect(page.locator('#status')).toHaveText('Demo · no real devices');
+  expect(await readStorage()).toEqual({ plan: null, state: null });
+});
+
+test('confirms Disconnect Home Assistant before clearing saved credentials', async ({ page }) => {
+  const mock = await startMockHA();
+  try {
+    await gotoApp(page);
+    await importPlan(page, await planFile());
+    await openSettings(page);
+    await submitCredentials(page, mock.url, FIXTURE_TOKEN);
+
+    const hasCredentials = () => page.evaluate(() => Boolean(localStorage.getItem('house-control-ha-encrypted-v1')));
+    expect(await hasCredentials()).toBe(true);
+
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const disconnectTrigger = page.getByRole('button', { name: 'Disconnect Home Assistant' });
+    await expect(disconnectTrigger).toBeVisible();
+
+    // Canceling via Cancel keeps the connection and credentials and restores focus.
+    await disconnectTrigger.click();
+    await expect(page.locator('#webos-confirm-description')).toContainText('saved credentials from this TV');
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.locator('#webos-confirm-description')).toHaveCount(0);
+    await expect(disconnectTrigger).toBeFocused();
+    expect(await hasCredentials()).toBe(true);
+
+    // Canceling via Escape also keeps credentials and restores focus.
+    await disconnectTrigger.click();
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#webos-confirm-description')).toHaveCount(0);
+    await expect(disconnectTrigger).toBeFocused();
+    expect(await hasCredentials()).toBe(true);
+
+    // Confirming disconnects Home Assistant and clears saved credentials.
+    await disconnectTrigger.click();
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.getByRole('button', { name: 'Disconnect Home Assistant' }).click();
+
+    await expect(page.locator('.modal-backdrop')).toHaveCount(0);
+    await expect(page.locator('#status')).toHaveText('Home Assistant is not connected');
+    expect(await hasCredentials()).toBe(false);
+  } finally {
+    await mock.close();
+  }
 });

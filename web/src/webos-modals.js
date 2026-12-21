@@ -250,12 +250,81 @@ export function createModalController(deps) {
     if (version) panel.append(el('p', 'sync-note app-version', `Version ${version}`));
     const appearance = createAppearanceSelector({ mode: getAppearanceMode(), onChange: onAppearanceChange });
     panel.append(el('p', 'sync-note', 'Appearance'), appearance.element);
+    /** @type {HTMLElement | null} */
+    let connections = null;
+
+    /**
+     * @param {{
+     *   title: string,
+     *   description: string,
+     *   descriptionId?: string,
+     *   confirmLabel: string,
+     *   confirmIcon: string,
+     *   returnFocus: HTMLElement,
+     *   onConfirm: () => Promise<void>,
+     * }} options
+     */
+    function confirmAction({ title, description: descriptionText, descriptionId = 'webos-confirm-description', confirmLabel, confirmIcon, returnFocus, onConfirm }) {
+      if (modal !== connections) return;
+      const confirmation = el('section', 'sync-panel');
+      confirmation.tabIndex = -1;
+      const description = el('p', 'sync-description', descriptionText);
+      description.id = descriptionId;
+      description.style.overflowWrap = 'anywhere';
+      confirmation.style.maxHeight = '90vh';
+      confirmation.style.overflow = 'auto';
+      const actions = el('div', 'import-row');
+      let submitting = false;
+
+      function returnToConnections() {
+        if (modal !== connections) return;
+        showModal(panel, { initialFocus: returnFocus });
+      }
+
+      const cancel = button('Cancel', 'ArrowLeft', returnToConnections, 'secondary');
+      const confirmButton = button(confirmLabel, confirmIcon, async () => {
+        if (submitting || modal !== connections || !confirmation.isConnected) return;
+        submitting = true;
+        cancel.disabled = confirmButton.disabled = true;
+        confirmation.focus();
+        message.textContent = '';
+        try {
+          await onConfirm();
+        } catch (error) {
+          submitting = false;
+          cancel.disabled = confirmButton.disabled = false;
+          message.textContent = error.message;
+          if (modal === connections) returnToConnections();
+        }
+      }, 'primary');
+
+      actions.append(cancel, confirmButton);
+      confirmation.append(el('h2', '', title), description, actions);
+      showModal(confirmation, {
+        describedBy: description.id,
+        initialFocus: cancel,
+        canDismiss: () => !submitting,
+        onBack: returnToConnections,
+      });
+    }
+
     if (haStatus.connected || haStatus.reconnecting) {
       panel.append(el('p', 'sync-state', haStatus.connected ? 'Home Assistant connected · ' + haStatus.url : 'Home Assistant offline · reconnecting automatically'));
-      panel.append(button('Disconnect Home Assistant', 'Power', async () => {
-        try { await api('/api/webos/ha/disconnect', {}); await credentials.clear(); await rebootHome(); }
-        catch (error) { message.textContent = error.message; }
-      }, 'secondary'));
+      const disconnectButton = button('Disconnect Home Assistant', 'Power', () => {
+        confirmAction({
+          title: 'Disconnect Home Assistant',
+          description: 'Disconnect Home Assistant and remove saved credentials from this TV?',
+          confirmLabel: 'Disconnect Home Assistant',
+          confirmIcon: 'Power',
+          returnFocus: disconnectButton,
+          async onConfirm() {
+            await api('/api/webos/ha/disconnect', {});
+            await credentials.clear();
+            await rebootHome();
+          },
+        });
+      }, 'secondary');
+      panel.append(disconnectButton);
     } else {
       panel.append(createHASetupForm({
         async connect(input) {
@@ -270,8 +339,6 @@ export function createModalController(deps) {
         },
       }));
     }
-    /** @type {HTMLElement | null} */
-    let connections = null;
     const file = el('input');
     file.type = 'file';
     file.accept = '.json,application/json';
@@ -287,7 +354,18 @@ export function createModalController(deps) {
         const payload = JSON.parse(await selected.text());
         const plan = payload?.plan ?? payload;
         const preview = await api('/api/webos/plan/preview', { plan });
-        if (modal === connections) confirmImport(plan, preview.plan.name);
+        confirmAction({
+          title: 'Replace floor plan',
+          description: `Replace the current floor plan with “${preview.plan.name}”?`,
+          descriptionId: 'webos-import-description',
+          confirmLabel: 'Replace floor plan',
+          confirmIcon: 'Check',
+          returnFocus: file,
+          async onConfirm() {
+            await api('/api/import', { plan, confirm: true });
+            await rebootHome();
+          },
+        });
       } catch (error) {
         message.textContent = error.message;
       } finally {
@@ -296,55 +374,21 @@ export function createModalController(deps) {
       }
     };
 
-    /** @param {import('./webos.js').RawPlan} payload @param {string} name */
-    function confirmImport(payload, name) {
-      const confirmation = el('section', 'sync-panel');
-      confirmation.tabIndex = -1;
-      const description = el('p', 'sync-description', `Replace the current floor plan with “${name}”?`);
-      description.id = 'webos-import-description';
-      description.style.overflowWrap = 'anywhere';
-      confirmation.style.maxHeight = '90vh';
-      confirmation.style.overflow = 'auto';
-      const actions = el('div', 'import-row');
-      let submitting = false;
-
-      function returnToConnections() {
-        if (modal !== connections) return;
-        showModal(panel, { initialFocus: file });
-      }
-
-      const cancel = button('Cancel', 'ArrowLeft', returnToConnections, 'secondary');
-      const replace = button('Replace floor plan', 'Check', async () => {
-        if (submitting || modal !== connections || !confirmation.isConnected) return;
-        submitting = true;
-        cancel.disabled = replace.disabled = true;
-        confirmation.focus();
-        try {
-          await api('/api/import', { plan: payload, confirm: true });
-        } catch (error) {
-          submitting = false;
-          cancel.disabled = replace.disabled = false;
-          message.textContent = error.message;
-          if (modal === connections) returnToConnections();
-          return;
-        }
-        await rebootHome();
-      }, 'primary');
-
-      actions.append(cancel, replace);
-      confirmation.append(el('h2', '', 'Replace floor plan'), description, actions);
-      showModal(confirmation, {
-        describedBy: description.id,
-        initialFocus: cancel,
-        canDismiss: () => !submitting,
-        onBack: returnToConnections,
+    const resetButton = button('Reset bundled demo', 'RefreshCw', () => {
+      confirmAction({
+        title: 'Reset bundled demo',
+        description: 'Reset to the bundled demo? This removes the saved floor plan, cached state, and Home Assistant credentials.',
+        confirmLabel: 'Reset bundled demo',
+        confirmIcon: 'RefreshCw',
+        returnFocus: resetButton,
+        onConfirm: () => switchDemo(true),
       });
-    }
+    }, 'secondary');
 
     panel.append(
       el('p', 'sync-note', 'Import floor plan JSON'), file, message,
       button('Back to home', 'ArrowLeft', closeModal, 'secondary'),
-      button('Reset bundled demo', 'RefreshCw', () => switchDemo(true).catch(error => { message.textContent = error.message; }), 'secondary'),
+      resetButton,
       button('About', 'Info', () => openInfo('about'), 'secondary'),
       button('Support', 'HandHeart', () => openInfo('support'), 'secondary'),
     );

@@ -22,19 +22,22 @@ test('imported bindings remain isolated while scenes and demo reset work', async
   await webosAPI('/api/webos/visibility', { visible: false });
   await webosAPI('/api/webos/visibility', { visible: true });
   assert.equal((await webosAPI('/api/home')).controlReady, true);
+  const scene = initial.plan.scenes[0];
+  await webosAPI('/api/action', { kind: 'scene', id: scene.id });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal((await webosAPI('/api/home')).state.scene, scene.id);
   const imported = structuredClone(plan);
   imported.name = 'Imported test home';
   imported.lights[0].link = { service: 'homeassistant', id: 'light.never_call' };
   await webosAPI('/api/import', { plan: imported, confirm: true });
   const current = await webosAPI('/api/home');
   assert.equal(current.plan.name, imported.name);
-  const id = current.plan.lights[0].id;
-  const off = await webosAPI('/api/demo/action', { kind: 'light', id, on: false });
-  assert.equal(off.home.state.lights[id].on, false);
-  const scene = current.plan.scenes[0];
-  const applied = await webosAPI('/api/demo/action', { kind: 'scene', id: scene.id });
-  assert.equal(applied.home.state.scene, scene.id);
-  await assert.rejects(webosAPI('/api/action', { kind: 'light', id, on: true }), /Connect Home Assistant/);
+  const linkedId = current.plan.lights[0].id;
+  const simulatedId = current.plan.lights[1].id;
+  const off = await webosAPI('/api/action', { kind: 'light', id: simulatedId, on: false });
+  assert.equal(off.home.state.lights[simulatedId].on, false);
+  await assert.rejects(webosAPI('/api/demo/action', { kind: 'light', id: simulatedId, on: true }), { code: 'UNKNOWN_API' });
+  await assert.rejects(webosAPI('/api/action', { kind: 'light', id: linkedId, on: true }), /Connect Home Assistant/);
   await assert.rejects(webosAPI('/api/import', { rooms: [] }));
   assert.equal((await webosAPI('/api/home')).plan.name, imported.name);
   await webosAPI('/api/import', { plan: imported, confirm: true });
@@ -42,36 +45,4 @@ test('imported bindings remain isolated while scenes and demo reset work', async
   await webosAPI('/api/demo', { enabled: true });
   assert.equal((await webosAPI('/api/home')).plan.name, plan.name);
   assert.deepEqual(requests, ['./plans/demo-loft.json', './plans/demo-loft.json']);
-});
-
-test('demo actions validate acTarget bounds while preserving truthy on coercion', async () => {
-  const storage = new Map();
-  globalThis.localStorage = {
-    getItem: key => storage.get(key) ?? null,
-    setItem: (key, value) => storage.set(key, value),
-    removeItem: key => storage.delete(key),
-  };
-  const plan = JSON.parse(await readFile(new URL('../public/plans/demo-loft.json', import.meta.url)));
-  globalThis.fetch = async () => ({ ok: true, json: async () => structuredClone(plan) });
-  await webosAPI('/api/demo', { enabled: true });
-
-  const home = await webosAPI('/api/home');
-  const ac = home.plan.acs[0];
-  const min = ac.min ?? 16;
-  const max = ac.max ?? 30;
-
-  for (const invalidTarget of [min - 1, max + 1, Number.NaN, '22']) {
-    await assert.rejects(
-      webosAPI('/api/demo/action', { kind: 'acTarget', id: ac.id, target: invalidTarget }),
-      error => error.code === 'INVALID_ACTION' && error.message === 'Invalid target temperature.',
-    );
-  }
-
-  const valid = await webosAPI('/api/demo/action', { kind: 'acTarget', id: ac.id, target: min });
-  assert.equal(valid.home.state.acs[ac.id].target, min);
-
-  const acOn = await webosAPI('/api/demo/action', { kind: 'acPower', id: ac.id, on: 1 });
-  assert.equal(acOn.home.state.acs[ac.id].on, true);
-  const acOff = await webosAPI('/api/demo/action', { kind: 'acPower', id: ac.id, on: 0 });
-  assert.equal(acOff.home.state.acs[ac.id].on, false);
 });

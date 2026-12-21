@@ -1,0 +1,81 @@
+// Modal reflow verification: narrow/short viewports (320x256) keep modals
+// scrollable and free of horizontal overflow, while TV (1920x1080) preserves modal widths.
+import { expect, test } from '@playwright/test';
+import { gotoApp, openSettings } from './helpers.mjs';
+
+async function expectNoModalOverflow(page, selector) {
+  const m = await page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    const backdrop = document.querySelector('.modal-backdrop');
+    return {
+      vw: window.innerWidth,
+      backdropScroll: backdrop ? backdrop.scrollWidth : 0,
+      backdropClient: backdrop ? backdrop.clientWidth : 0,
+      elScroll: el ? el.scrollWidth : 0,
+      elClient: el ? el.clientWidth : 0,
+      elRight: el ? Math.round(el.getBoundingClientRect().right) : 0,
+    };
+  }, selector);
+  expect(m.backdropScroll).toBeLessThanOrEqual(m.backdropClient);
+  expect(m.elScroll).toBeLessThanOrEqual(m.elClient);
+  expect(m.elRight).toBeLessThanOrEqual(m.vw);
+}
+
+test('keeps Settings, Support, and Light modals scrollable without horizontal overflow at 320x256', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 256 });
+  await gotoApp(page);
+
+  // Settings modal: bounded height, vertical scroll, reachable bottom actions.
+  await openSettings(page);
+  await expectNoModalOverflow(page, '.sync-panel');
+  const panel = await page.evaluate(() => {
+    const el = document.querySelector('.sync-panel');
+    return { overflowY: getComputedStyle(el).overflowY, height: el.getBoundingClientRect().height };
+  });
+  expect(panel.overflowY).toBe('auto');
+  expect(panel.height).toBeLessThanOrEqual(256);
+
+  // Support modal (.info-panel.wide): single-column donations, no overflow.
+  const support = page.getByRole('button', { name: 'Support' });
+  await support.scrollIntoViewIfNeeded();
+  await support.click();
+  await expect(page.locator('.info-panel.wide')).toBeVisible();
+  await expectNoModalOverflow(page, '.info-panel.wide');
+  const cols = await page.evaluate(() => getComputedStyle(document.querySelector('.donations')).gridTemplateColumns.trim().split(/\s+/).length);
+  expect(cols).toBe(1);
+  await page.getByRole('button', { name: 'Back' }).click();
+
+  const backHome = page.getByRole('button', { name: 'Back to home' });
+  await backHome.scrollIntoViewIfNeeded();
+  await backHome.click();
+  await expect(page.locator('.modal-backdrop')).toHaveCount(0);
+
+  // Light controls modal: wraps header/presets without overflow.
+  const row = page.locator('.light-row').first();
+  await row.focus();
+  await page.keyboard.down('Enter');
+  await page.waitForTimeout(550);
+  await page.keyboard.up('Enter');
+  await expect(page.locator('.light-modal')).toBeVisible();
+  await expectNoModalOverflow(page, '.light-modal');
+});
+
+test('preserves TV two-column layout and modal widths at 1920x1080', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await gotoApp(page);
+
+  const tv = await page.evaluate(() => {
+    const layout = getComputedStyle(document.querySelector('.layout'));
+    return {
+      display: layout.display,
+      cols: layout.gridTemplateColumns.trim().split(/\s+/).length,
+      bg: getComputedStyle(document.body).backgroundColor,
+      rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
+    };
+  });
+  expect(tv).toMatchObject({ display: 'grid', cols: 2, bg: 'rgb(0, 0, 0)' });
+
+  await openSettings(page);
+  const width = await page.evaluate(() => document.querySelector('.sync-panel').getBoundingClientRect().width);
+  expect(Math.abs(width - 52 * tv.rem)).toBeLessThanOrEqual(2);
+});
