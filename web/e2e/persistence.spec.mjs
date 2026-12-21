@@ -3,7 +3,7 @@
 // Keymanager3-encrypted credentials that reconnect automatically. The token is
 // a fixture value; the test asserts it never lands in browser storage.
 import { expect, test } from '@playwright/test';
-import { FIXTURE_TOKEN, gotoApp, importPlan, openSettings, planFile, startMockHA, submitCredentials } from './helpers.mjs';
+import { FIXTURE_TOKEN, gotoApp, importPlan, openSettings, plan, planFile, startMockHA, submitCredentials } from './helpers.mjs';
 
 test('keeps theme, plan and encrypted credentials across reload', async ({ page }) => {
   const mock = await startMockHA();
@@ -53,8 +53,12 @@ test('resetting bundled demo from a single room resets room filter to Whole home
 
 test('confirms Reset bundled demo before deleting saved floor plan and cached state', async ({ page }) => {
   await gotoApp(page);
-  await importPlan(page, await planFile());
-  await page.getByRole('button', { name: /Spare lamp/ }).click();
+  const resetPlan = structuredClone(plan);
+  delete resetPlan.lights.find(light => light.id === 'spare-light').link;
+  await importPlan(page, {
+    name: 'reset.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(resetPlan)),
+  });
+  await page.locator('.light-row').filter({ hasText: 'Spare lamp' }).click();
 
   const readStorage = () => page.evaluate(() => ({
     plan: localStorage.getItem('house-control:webos:demo:v1'),
