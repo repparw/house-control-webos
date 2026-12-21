@@ -44,3 +44,77 @@ test('Explore in 3D supports keyboard orbit, zoom (+/-), reset (0), and exit', a
   await page.keyboard.press('Escape');
   await expect(orbit).not.toHaveClass(/active/);
 });
+
+test('Explore in 3D exposes single-pointer camera toolbar buttons for orbit, zoom, and reset', async ({ page }) => {
+  await gotoApp(page);
+
+  const orbit = page.locator('#orbit');
+  const toolbar = page.locator('#camera-controls');
+  await expect(toolbar).toBeHidden();
+  await expect(toolbar).toHaveAttribute('role', 'toolbar');
+  await expect(toolbar).toHaveAttribute('aria-label', '3D camera controls');
+
+  await orbit.click();
+  await expect(toolbar).toBeVisible();
+
+  const buttons = toolbar.locator('.camera-button');
+  await expect(buttons).toHaveCount(7);
+  for (let i = 0; i < 7; i++) {
+    const box = await buttons.nth(i).boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThanOrEqual(24);
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
+  }
+
+  const rotateLeft = toolbar.getByRole('button', { name: 'Rotate left' });
+  const tiltUp = toolbar.getByRole('button', { name: 'Tilt up' });
+  const zoomIn = toolbar.getByRole('button', { name: 'Zoom in' });
+  const zoomOut = toolbar.getByRole('button', { name: 'Zoom out' });
+  const resetView = toolbar.getByRole('button', { name: 'Reset view' });
+
+  const initial = await waitSettled(page);
+  await rotateLeft.click();
+  await rotateLeft.click();
+  await tiltUp.click();
+  await expect.poll(async () => moved(initial, await readPoint(page)), { timeout: 10_000 }).toBeGreaterThan(0.005);
+
+  const rotated = await readPoint(page);
+  for (let i = 0; i < 5; i++) await zoomIn.click();
+  await expect(zoomIn).toBeDisabled();
+  await expect(zoomOut).toBeEnabled();
+  await expect.poll(async () => moved(rotated, await readPoint(page)), { timeout: 10_000 }).toBeGreaterThan(0.005);
+
+  for (let i = 0; i < 7; i++) await zoomOut.click();
+  await expect(zoomOut).toBeDisabled();
+  await expect(zoomIn).toBeEnabled();
+
+  await resetView.click();
+  await expect(zoomIn).toBeEnabled();
+  await expect(zoomOut).toBeEnabled();
+  await expect.poll(async () => moved(initial, await readPoint(page)), { timeout: 15_000 }).toBeLessThan(0.005);
+
+  await rotateLeft.focus();
+  await page.keyboard.press('Escape');
+  await expect(toolbar).toBeHidden();
+  await expect(orbit).not.toHaveClass(/active/);
+  await expect(orbit).toHaveAttribute('aria-pressed', 'false');
+  await expect(orbit).toBeFocused();
+});
+
+test('camera buttons stay inside the stage on narrow and TV layouts', async ({ page }) => {
+  await gotoApp(page);
+  await page.locator('#orbit').click();
+  const buttons = page.locator('#camera-controls .camera-button');
+  await expect(buttons).toHaveCount(7);
+  for (const [width, height] of [[320, 256], [768, 432], [960, 540], [1280, 720]]) {
+    await page.setViewportSize({ width, height });
+    const outside = await buttons.evaluateAll(nodes => {
+      const stage = document.querySelector('.stage').getBoundingClientRect();
+      return nodes.filter(node => {
+        const box = node.getBoundingClientRect();
+        return box.width < 24 || box.height < 24 || box.left < stage.left || box.right > stage.right
+          || box.top < stage.top || box.bottom > stage.bottom;
+      }).map(node => node.getAttribute('aria-label'));
+    });
+    expect(outside, `camera buttons outside the stage at ${width}×${height}`).toEqual([]);
+  }
+});

@@ -268,3 +268,13 @@ button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fi
   button:focus-visible{outline:3px solid Highlight;outline-offset:2px}
   .room-tab.selected,.device-filter.selected,.scene-button.active,.orbit-button.active,.light-preset[aria-pressed="true"],.power[aria-pressed="true"],.light-power.on{border:2px solid Highlight}
 }
+
+/* Wrap to the 3D stage, which can be narrow even on a landscape screen. */
+.stage-controls{position:absolute;left:.1rem;bottom:.6rem;max-width:calc(100% - .2rem);display:flex;flex-wrap:wrap;align-items:center;gap:.55rem;z-index:2;pointer-events:none}
+.stage-controls>*{pointer-events:auto}
+.stage-controls .orbit-button{position:static;left:auto;right:auto;bottom:auto}
+.camera-controls{display:flex;flex-wrap:wrap;max-width:100%;align-items:center;gap:.4rem}
+.camera-controls[hidden]{display:none}
+.camera-button{width:2.4rem;height:2.4rem;min-width:24px;min-height:24px;background:var(--control-surface);border:1px solid var(--control-border);color:var(--text)}
+.camera-button:is(:hover,:active){border-color:var(--control-border-active)}
+.camera-button svg{width:1.1rem;height:1.1rem}
