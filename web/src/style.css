@@ -77,22 +77,22 @@ body{background:var(--backdrop);background-color:var(--canvas);color:var(--text)
 :root[data-theme=oled] body,:root[data-theme=night] body{background-color:#000}
 :root[data-theme=day],:root[data-theme=day] body{background-color:#e9eaed}
 /* Semantic non-text contrast tokens (kept separate from base :root tokens). */
-:root,:root[data-theme=oled],:root[data-theme=night]{--control-surface:rgba(255,255,255,.06);--control-border:rgba(255,255,255,.14);--control-border-active:rgba(255,255,255,.42);--input-border:rgba(255,255,255,.38);--icon-muted:rgba(240,240,243,.62);--toggle-track-off:#666c78;--toggle-knob-off:#ffffff;--toggle-track-on:#34c759;--toggle-knob-on:#0b120e}
-:root[data-theme=day]{--control-surface:rgba(255,255,255,.80);--control-border:rgba(29,29,31,.58);--control-border-active:rgba(29,29,31,.72);--input-border:rgba(29,29,31,.58);--icon-muted:rgba(29,29,31,.64);--toggle-track-off:#666c78;--toggle-knob-off:#ffffff;--toggle-track-on:#1b7f36;--toggle-knob-on:#ffffff}
+:root,:root[data-theme=oled],:root[data-theme=night]{--control-surface:rgba(255,255,255,.06);--control-border:rgba(255,255,255,.38);--control-border-active:rgba(255,255,255,.64);--selected-border:rgba(255,255,255,.42);--input-border:rgba(255,255,255,.38);--icon-muted:rgba(240,240,243,.62);--toggle-track-off:#666c78;--toggle-knob-off:#ffffff;--toggle-track-on:#34c759;--toggle-knob-on:#0b120e}
+:root[data-theme=day]{--control-surface:rgba(255,255,255,.80);--control-border:rgba(29,29,31,.58);--control-border-active:rgba(29,29,31,.72);--selected-border:rgba(29,29,31,.58);--input-border:rgba(29,29,31,.58);--icon-muted:rgba(29,29,31,.64);--toggle-track-off:#666c78;--toggle-knob-off:#ffffff;--toggle-track-on:#1b7f36;--toggle-knob-on:#ffffff}
 #status,#status.offline{display:inline-flex;align-items:center;gap:.5rem;width:max-content;background:var(--glass);color:var(--text-2);padding:.4rem .8rem;border-radius:1rem;font-size:.72rem;margin:.9rem 0 0}
 #status:before{background:var(--green);box-shadow:none}#status.offline:before{background:var(--amber)}
 .logo{background:var(--glass);border:1px solid var(--line);color:var(--text)}
 .sync-button{background:var(--control-surface);border:1px solid var(--control-border);color:var(--text)}
 #clock{color:var(--text)}
 .rooms{background:var(--glass)}
-.room-tab{color:var(--text-2)}.room-tab.selected{background:var(--glass-2);color:var(--text)}
+.room-tab{color:var(--text-2);border:1px solid transparent}.room-tab.selected{background:var(--glass-2);color:var(--text);border-color:var(--selected-border)}
 .stage-caption h1{color:var(--text)}
 .summary{margin:.5rem 0 0;color:var(--text-2)}
 .orbit-button{background:var(--control-surface);border:1px solid var(--control-border);color:var(--text)}
 .controls{background:var(--panel);border:1px solid var(--line)}
 .controls h2,.scenes h2{color:var(--text)}
 .controls-heading>span{background:var(--glass);color:var(--text-2)}
-.device-filters{background:var(--well)}.device-filter{color:var(--text-2)}.device-filter.selected{background:var(--glass-2);color:var(--text)}
+.device-filters{background:var(--well)}.device-filter{color:var(--text-2);border:1px solid transparent}.device-filter.selected{background:var(--glass-2);color:var(--text);border-color:var(--selected-border)}
 .all-off{background:var(--control-surface);border:1px solid var(--control-border);color:var(--text)}
 .light-row{background:var(--glass)}
 .light-icon{background:var(--glass);color:var(--icon-muted)}
@@ -105,7 +105,7 @@ body{background:var(--backdrop);background-color:var(--canvas);color:var(--text)
 .scene-button{background:var(--control-surface);border:1px solid var(--control-border);color:var(--text)}
 .scene-button.active{background:var(--warm-bg);border-color:var(--warm);color:var(--text)}.scene-button.active svg{color:var(--warm)}
 .empty{color:var(--text-3)}
-:is(.sync-button,.orbit-button,.all-off,.step,.power,.scene-button,.secondary,.light-preset):not(.active,[aria-pressed="true"]):is(:hover,:active){border-color:var(--control-border-active)}
+:is(.sync-button,.orbit-button,.all-off,.step,.power,.scene-button,.secondary,.light-preset,.light-adjust):not(.active,[aria-pressed="true"]):is(:hover,:active){border-color:var(--control-border-active)}
 button:focus-visible{outline:2px solid transparent;outline-offset:2px;background:var(--fbg)!important;color:var(--fink)!important;box-shadow:0 .5rem 1.5rem rgba(0,0,0,.26),0 0 0 .14rem var(--ring)}
 button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fink)!important}
 .light-row:focus-visible .light-title small{color:var(--fink);opacity:.62}
@@ -203,13 +203,13 @@ button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fi
 /* ---- Appearance selector in Settings: OLED Dark / Light / Auto ---- */
 .appearance-control{display:flex;flex-direction:column;gap:.4rem;margin:.1rem 0 .8rem}
 .appearance-options{margin-bottom:0}
-.appearance-option{font-weight:550;letter-spacing:.01em}
+.appearance-option{font-weight:550;letter-spacing:.01em}.appearance-option.selected{border-color:var(--selected-border)}
 .app-version{margin:.1rem 0 .6rem;font-size:.72rem;letter-spacing:.04em;color:var(--text-3);font-variant-numeric:tabular-nums}
 
 /* ---- Explicit light adjust trigger beside adjustable light rows ---- */
 .light-item{display:flex;align-items:stretch;gap:.45rem;margin:0 0 .5rem}
 .light-item .light-row{flex:1 1 auto;width:auto;min-width:0;margin:0}
-.light-adjust{flex:0 0 auto;min-width:2.6rem;min-height:2.6rem;width:2.6rem;padding:0;border-radius:1.05rem;background:var(--glass);border:1px solid var(--line);color:var(--text-2);will-change:transform}
+.light-adjust{flex:0 0 auto;min-width:2.6rem;min-height:2.6rem;width:2.6rem;padding:0;border-radius:1.05rem;background:var(--glass);border:1px solid var(--control-border);color:var(--text-2);will-change:transform}
 .pending .light-adjust{cursor:wait}
 @media(min-aspect-ratio:1/1){.light-adjust{border-radius:1.15rem}}
 
