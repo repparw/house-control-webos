@@ -67,13 +67,52 @@ export function copyStateFields(target, source, keys) {
 }
 
 /**
+ * Restore persisted light and AC device states from a previous state map.
+ * When `oldConfig` differs from `config`, state carries over only for devices
+ * present in both plans with compatible links.
+ * @param {Record<string, any>} targetState
+ * @param {Record<string, any>} config
+ * @param {Record<string, any> | null | undefined} oldStates
+ * @param {Record<string, any> | null} [oldConfig=config]
+ */
+export function restoreDeviceStates(targetState, config, oldStates, oldConfig = config) {
+  const prevConfig = oldConfig ?? config;
+  const sameConfig = prevConfig === config;
+  for (const [section, keys] of /** @type {const} */ ([['lights', LIGHT_STATE_KEYS], ['acs', AC_STATE_KEYS]])) {
+    const oldById = sameConfig ? null : new Map(prevConfig[section].map(d => [d.id, d]));
+    for (const device of config[section]) {
+      // Device ids are unique across a plan, so a matching id in the same section is the
+      // compatibility check. A light may change its fixture type without becoming an AC.
+      const oldDevice = sameConfig ? device : oldById.get(device.id);
+      if (!oldDevice) continue;
+      const oldState = oldStates?.[section]?.[device.id];
+      if (!oldState) continue;
+      const state = targetState?.[section]?.[device.id];
+      if (!state) continue;
+      const newLink = linkOf(device);
+      const oldLink = sameConfig ? newLink : linkOf(oldDevice);
+      // Local-only state survives only when the device stayed simulated and compatible.
+      if (!newLink && !oldLink) {
+        copyStateFields(state, oldState, keys);
+      // A linked display value may be retained as last-known presentation, never as authority.
+      } else if (newLink?.service === 'homeassistant' && oldLink?.service === 'homeassistant' && oldLink.id === newLink.id) {
+        copyStateFields(state, oldState, keys);
+        if (Object.hasOwn(oldState, 'displayName')) state.displayName = oldState.displayName;
+        state.known = state.stale = oldState.known === true;
+      }
+    }
+  }
+}
+
+/**
  * Restore last-known device states from a v2 (planFingerprint + compact state) or
  * legacy v1 (embedded plan + state) cache entry when it matches `home.plan`.
  * @param {any} home
  * @param {Record<string, any> | null} storage
  * @param {string} stateKey
+ * @param {Record<string, any> | null} [config]
  */
-export function restoreCachedState(home, storage, stateKey) {
+export function restoreCachedState(home, storage, stateKey, config) {
   if (!home) return false;
   let cached = null;
   try {
@@ -88,25 +127,7 @@ export function restoreCachedState(home, storage, stateKey) {
     : Boolean(cached.plan) && fingerprint(cached.plan) === planFingerprint;
   if (!matchesPlan) return false;
 
-  const config = normalize(home.plan);
-  for (const [section, devices, keys] of /** @type {const} */ ([
-    ['lights', config.lights, LIGHT_STATE_KEYS],
-    ['acs', config.acs, AC_STATE_KEYS],
-  ])) {
-    for (const device of devices) {
-      const oldState = cached.state?.[section]?.[device.id];
-      if (!oldState) continue;
-      const link = linkOf(device);
-      if (!link) {
-        copyStateFields(home.state[section][device.id], oldState, keys);
-      } else if (link.service === 'homeassistant') {
-        const state = home.state[section][device.id];
-        copyStateFields(state, oldState, keys);
-        if (Object.hasOwn(oldState, 'displayName')) state.displayName = oldState.displayName;
-        state.known = state.stale = oldState.known === true;
-      }
-    }
-  }
+  restoreDeviceStates(home.state, config ?? normalize(home.plan), cached.state);
   return true;
 }
 

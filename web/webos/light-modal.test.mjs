@@ -486,10 +486,13 @@ test('detach removes listeners and clears pending timers', () => {
   const doc = createDocument();
   const button = doc.createElement('button');
   const harness = attachHarness(button, 100);
+  const countListeners = () => [...button.listeners.values()].reduce((sum, list) => sum + list.length, 0);
 
+  assert.equal(countListeners(), 8);
   button.dispatchEvent(keyEvent('keydown', { key: 'Enter', target: button }));
   harness.detach();
   assert.equal(harness.timers.remaining, 0);
+  assert.equal(countListeners(), 0);
 
   button.dispatchEvent(keyEvent('keyup', { key: 'Enter' }));
   button.dispatchEvent({ type: 'click' });

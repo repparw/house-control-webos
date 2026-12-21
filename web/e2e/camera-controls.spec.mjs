@@ -99,3 +99,22 @@ test('Explore in 3D exposes single-pointer camera toolbar buttons for orbit, zoo
   await expect(orbit).toHaveAttribute('aria-pressed', 'false');
   await expect(orbit).toBeFocused();
 });
+
+test('camera buttons stay inside the stage on narrow and TV layouts', async ({ page }) => {
+  await gotoApp(page);
+  await page.locator('#orbit').click();
+  const buttons = page.locator('#camera-controls .camera-button');
+  await expect(buttons).toHaveCount(7);
+  for (const [width, height] of [[320, 256], [768, 432], [960, 540], [1280, 720]]) {
+    await page.setViewportSize({ width, height });
+    const outside = await buttons.evaluateAll(nodes => {
+      const stage = document.querySelector('.stage').getBoundingClientRect();
+      return nodes.filter(node => {
+        const box = node.getBoundingClientRect();
+        return box.width < 24 || box.height < 24 || box.left < stage.left || box.right > stage.right
+          || box.top < stage.top || box.bottom > stage.bottom;
+      }).map(node => node.getAttribute('aria-label'));
+    });
+    expect(outside, `camera buttons outside the stage at ${width}×${height}`).toEqual([]);
+  }
+});
