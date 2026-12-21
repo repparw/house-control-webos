@@ -1,11 +1,14 @@
-// Verifies semantic non-text contrast tokens, >= 3:1 border/selected-pill contrast,
-// zero selection layout shift, and distinct focus-visible styles across OLED Dark and Light themes.
+// Verifies semantic non-text contrast tokens, >= 3:1 border/selected-pill contrast against
+// composited CSS ancestor surfaces (not WebGL canvas pixels), zero selection layout shift,
+// and distinct focus-visible styles across OLED Dark and Light themes.
 import { expect, test } from '@playwright/test';
 import { gotoApp, openSettings } from './helpers.mjs';
 
 /**
  * Evaluates WCAG 2.2 non-text contrast of an element's top border against its composited
- * parent container (and optionally its own composited interior fill) inside the browser.
+ * CSS ancestor backgroundColor chain (and its own composited interior fill) inside the browser.
+ * Note: This only composites CSS backgroundColor layers and does not sample rendered WebGL
+ * canvas pixels, so it cannot establish contrast of a floating control over every WebGL scene.
  */
 async function measureBorderContrast(locator) {
   return locator.evaluate((el) => {
@@ -148,7 +151,8 @@ for (const theme of [
       await page.getByRole('button', { name: 'Back' }).click();
     }
 
-    // 1. Bordered controls on the main dashboard (>= 3.0:1 vs parent container).
+    // 1. Bordered controls on the main dashboard (>= 3.0:1 vs composited CSS ancestor background;
+    // for .orbit-button this measures against the stage/body CSS background, not arbitrary WebGL frames).
     for (const selector of [
       '.sync-button',
       '.orbit-button',
