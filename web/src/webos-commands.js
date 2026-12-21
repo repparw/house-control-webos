@@ -65,9 +65,13 @@ export function fieldMatches(key, actual, expected) {
   return actual === expected;
 }
 
+function deviceKind(section) {
+  return section === 'lights' ? 'light' : 'ac';
+}
+
 export function valuesMatch(section, reading, patch) {
   if (!reading?.online) return false;
-  const actual = reading[section === 'lights' ? 'light' : 'ac'] || {};
+  const actual = reading[deviceKind(section)] || {};
   return Object.entries(patch).every(([key, expected]) => fieldMatches(key, actual[key], expected));
 }
 
@@ -75,7 +79,7 @@ export function linkedDiff(runtime, section, device, patch) {
   const reading = currentReading(runtime, section, device);
   if (!reading?.online) throw new runtime.WebOSError(`${deviceLabel(runtime, section, device)} is unavailable in Home Assistant.`, 'ENTITY_UNAVAILABLE');
   /** @type {Record<string, any>} */
-  const actual = reading[section === 'lights' ? 'light' : 'ac'] || {};
+  const actual = reading[deviceKind(section)] || {};
   /** @type {Record<string, any>} */
   const diff = {};
   if (patch.on === false) {
@@ -89,34 +93,22 @@ export function linkedDiff(runtime, section, device, patch) {
 }
 
 function maybeCompletePending(runtime, pending) {
-  if (pending.serviceSettled && pending.confirmed) confirmPending(runtime, pending);
+  if (pending.serviceSettled && pending.confirmed) settlePending(runtime, pending);
 }
 
-function confirmPending(runtime, pending) {
+function settlePending(runtime, pending, message = null, code = 'COMMAND_FAILED') {
   if (runtime.pendingCommands.get(pending.key) !== pending) return;
   runtime.pendingCommands.delete(pending.key);
-  runtime.supersededCommands.delete(pending.key);
+  const failed = message !== null;
+  if (!failed || code !== 'COMMAND_SUPERSEDED') runtime.supersededCommands.delete(pending.key);
   clearTimeout(pending.timer);
   refreshLinkedStates(runtime, true);
   const state = runtime.home.state[pending.section][pending.id];
   state.pending = false;
-  state.error = null;
-  state.errorCode = null;
-  pending.resolve();
-  saveCachedState(runtime);
-}
-
-function failPending(runtime, pending, message, code = 'COMMAND_FAILED') {
-  if (runtime.pendingCommands.get(pending.key) !== pending) return;
-  runtime.pendingCommands.delete(pending.key);
-  if (code !== 'COMMAND_SUPERSEDED') runtime.supersededCommands.delete(pending.key);
-  clearTimeout(pending.timer);
-  refreshLinkedStates(runtime, true);
-  const state = runtime.home.state[pending.section][pending.id];
-  state.pending = false;
-  state.error = message;
-  state.errorCode = code;
-  pending.reject(new runtime.WebOSError(message, code));
+  state.error = failed ? message : null;
+  state.errorCode = failed ? code : null;
+  if (failed) pending.reject(new runtime.WebOSError(message, code));
+  else pending.resolve();
   saveCachedState(runtime);
 }
 
@@ -138,11 +130,11 @@ export function reconcilePending(runtime, key, state) {
   // Timestamp precision in Home Assistant is one second. An event from an earlier second
   // cannot be confirmation of the current command.
   if (eventTime !== null && eventTime < Math.floor(pending.startedAt / 1000) * 1000) return;
-  failPending(runtime, pending, `${pending.name} was changed by Home Assistant instead of applying the requested state.`, 'STATE_CORRECTED');
+  settlePending(runtime, pending, `${pending.name} was changed by Home Assistant instead of applying the requested state.`, 'STATE_CORRECTED');
 }
 
 export function failAllPending(runtime, message) {
-  for (const pending of [...runtime.pendingCommands.values()]) failPending(runtime, pending, message, 'COMMAND_INTERRUPTED');
+  for (const pending of [...runtime.pendingCommands.values()]) settlePending(runtime, pending, message, 'COMMAND_INTERRUPTED');
 }
 
 async function performChange(runtime, item) {
@@ -170,7 +162,7 @@ async function performChange(runtime, item) {
     const old = runtime.supersededCommands.get(key) || [];
     old.push({ patch: previous.patch, startedAt: previous.startedAt });
     runtime.supersededCommands.set(key, old.slice(-5));
-    failPending(runtime, previous, `${name} received a newer command.`, 'COMMAND_SUPERSEDED');
+    settlePending(runtime, previous, `${name} received a newer command.`, 'COMMAND_SUPERSEDED');
   }
   let diff = linkedDiff(runtime, section, device, patch);
   // If an older command is still in flight, issue the newer request even when the last
@@ -183,7 +175,8 @@ async function performChange(runtime, item) {
     runtime.home.state.scene = null;
     return;
   }
-  const desired = { ...(reading[section === 'lights' ? 'light' : 'ac'] || {}), ...diff };
+  const kind = deviceKind(section);
+  const desired = { ...(reading[kind] || {}), ...diff };
   const calls = haCalls(link.id, diff, desired, runtime.haStates.get(link.id)?.attributes);
   if (!calls.length)
     throw new runtime.WebOSError(`${name} does not support the requested change.`, 'UNSUPPORTED_CAPABILITY');
@@ -192,14 +185,17 @@ async function performChange(runtime, item) {
   const completion = new Promise((res, rej) => { resolve = res; reject = rej; });
   const pending = {
     key, section, id: device.id, entityId: link.id, name, patch: diff,
-    authority: reading[section === 'lights' ? 'light' : 'ac'],
+    authority: reading[kind],
     startedAt: Date.now(), serviceSettled: false, confirmed: false,
     resolve, reject, timer: null,
   };
   const client = runtime.ha;
-  pending.timer = setTimeout(() => {
-    failPending(runtime, pending, `Home Assistant did not confirm the change to ${name}.`, 'COMMAND_TIMEOUT');
+  const refreshAfterFailure = () => {
     if (item.refreshOnFailure !== false && !runtime.pendingCommands.has(key) && client?.connected) void client.snapshot().catch(() => {});
+  };
+  pending.timer = setTimeout(() => {
+    settlePending(runtime, pending, `Home Assistant did not confirm the change to ${name}.`, 'COMMAND_TIMEOUT');
+    refreshAfterFailure();
   }, COMMAND_TIMEOUT);
   pending.timer.unref?.();
   runtime.pendingCommands.set(key, pending);
@@ -218,44 +214,44 @@ async function performChange(runtime, item) {
       pending.serviceSettled = true;
       maybeCompletePending(runtime, pending);
     } catch (error) {
-      failPending(runtime, pending, `Home Assistant rejected the change to ${name}${error?.message ? `: ${error.message}` : '.'}`, 'COMMAND_FAILED');
-      if (item.refreshOnFailure !== false && !runtime.pendingCommands.has(key) && client?.connected) void client.snapshot().catch(() => {});
+      settlePending(runtime, pending, `Home Assistant rejected the change to ${name}${error?.message ? `: ${error.message}` : '.'}`, 'COMMAND_FAILED');
+      refreshAfterFailure();
     }
   })();
   return completion;
 }
 
+function requireBoolean(runtime, value) {
+  if (typeof value !== 'boolean') throw new runtime.WebOSError('Expected an on/off value.', 'INVALID_ACTION');
+  return value;
+}
+
+function sanitizeNumber(runtime, raw, min, max, message, clamp = false, round = false) {
+  if (!Number.isFinite(raw) || (!clamp && (raw < min || raw > max)))
+    throw new runtime.WebOSError(message, 'INVALID_ACTION');
+  if (!clamp) return raw;
+  const clamped = Math.max(min, Math.min(max, raw));
+  return round ? Math.round(clamped) : clamped;
+}
+
 function sanitizePatch(runtime, section, device, patch, clamp = false) {
   const result = {};
   for (const [key, raw] of Object.entries(patch || {})) {
-    if (section === 'lights') {
-      if (key === 'on') {
-        if (typeof raw !== 'boolean') throw new runtime.WebOSError('Expected an on/off value.', 'INVALID_ACTION');
-        result.on = raw;
-      } else if (key === 'brightness') {
-        if (!Number.isFinite(raw)) throw new runtime.WebOSError('Invalid brightness.', 'INVALID_ACTION');
-        result.brightness = clamp ? Math.max(.05, Math.min(1, raw)) : raw;
-        if (!clamp && (raw < .05 || raw > 1)) throw new runtime.WebOSError('Invalid brightness.', 'INVALID_ACTION');
-      } else if (key === 'temp') {
-        if (!Number.isFinite(raw)) throw new runtime.WebOSError('Invalid colour temperature.', 'INVALID_ACTION');
+    if (key === 'on') result.on = requireBoolean(runtime, raw);
+    else if (section === 'lights') {
+      if (key === 'brightness') result.brightness = sanitizeNumber(runtime, raw, .05, 1, 'Invalid brightness.', clamp);
+      else if (key === 'temp') {
         const caps = runtime.home?.state?.lights?.[device.id]?.capabilities;
         const minTemp = Number.isFinite(caps?.minTemp) ? caps.minTemp : 2200;
         const maxTemp = Number.isFinite(caps?.maxTemp) ? caps.maxTemp : 6500;
-        result.temp = clamp ? Math.max(minTemp, Math.min(maxTemp, raw)) : raw;
-        if (!clamp && (raw < minTemp || raw > maxTemp)) throw new runtime.WebOSError('Invalid colour temperature.', 'INVALID_ACTION');
+        result.temp = sanitizeNumber(runtime, raw, minTemp, maxTemp, 'Invalid colour temperature.', clamp);
       } else if (key === 'color') {
         if (raw !== null && (typeof raw !== 'string' || !/^#[0-9a-f]{6}$/i.test(raw)))
           throw new runtime.WebOSError('Invalid colour.', 'INVALID_ACTION');
         result.color = raw;
       } else throw new runtime.WebOSError(`Unsupported light setting: ${key}.`, 'UNSUPPORTED_CAPABILITY');
-    } else if (key === 'on') {
-      if (typeof raw !== 'boolean') throw new runtime.WebOSError('Expected an on/off value.', 'INVALID_ACTION');
-      result.on = raw;
-    } else if (key === 'target') {
-      if (!Number.isFinite(raw)) throw new runtime.WebOSError('Invalid target temperature.', 'INVALID_ACTION');
-      result.target = clamp ? Math.round(Math.max(device.min, Math.min(device.max, raw))) : raw;
-      if (!clamp && (raw < device.min || raw > device.max)) throw new runtime.WebOSError('Invalid target temperature.', 'INVALID_ACTION');
-    } else if (key === 'mode') {
+    } else if (key === 'target') result.target = sanitizeNumber(runtime, raw, device.min, device.max, 'Invalid target temperature.', clamp, true);
+    else if (key === 'mode') {
       if (!['cool', 'heat', 'dry', 'fan', 'auto'].includes(raw)) throw new runtime.WebOSError('Invalid climate mode.', 'INVALID_ACTION');
       result.mode = raw;
     } else if (key === 'fan') {
@@ -274,31 +270,34 @@ function displayedOn(runtime, section, device) {
   const link = linkOf(device);
   if (link?.service === 'homeassistant' && runtime.ha?.connected) {
     const reading = currentReading(runtime, section, device);
-    if (reading?.online) return !!reading[section === 'lights' ? 'light' : 'ac']?.on;
+    if (reading?.online) return !!reading[deviceKind(section)]?.on;
   }
   return !!runtime.home.state[section][device.id]?.on;
 }
 
-function sceneItems(runtime, scene, config) {
-  const items = [];
-  const targets = [];
-  if (scene.toggle) {
-    for (const [section, devices] of [['lights', config.lights], ['acs', config.acs]]) {
-      for (const device of devices) {
-        const patch = scenePatch(scene, section, device.id);
-        if (patch.on === true) targets.push({ section, device, patch: { on: false } });
-      }
+function sceneEntries(scene, config) {
+  /** @type {{ section: 'lights' | 'acs', device: any, patch: Record<string, any> }[]} */
+  const entries = [];
+  for (const section of /** @type {const} */ (['lights', 'acs'])) {
+    for (const device of config[section]) {
+      const patch = scenePatch(scene, section, device.id);
+      if (Object.keys(patch).length) entries.push({ section, device, patch });
     }
+  }
+  return entries;
+}
+
+function sceneItems(runtime, scene, config) {
+  const entries = sceneEntries(scene, config);
+  if (scene.toggle) {
+    const targets = entries
+      .filter(({ patch }) => patch.on === true)
+      .map(({ section, device }) => ({ section, device, patch: { on: false } }));
     if (targets.some(item => displayedOn(runtime, item.section, item.device))) return targets;
   }
-  for (const [section, devices] of [['lights', config.lights], ['acs', config.acs]]) {
-    for (const device of devices) {
-      const patch = scenePatch(scene, section, device.id);
-      if (!Object.keys(patch).length) continue;
-      items.push({ section, device, patch: sanitizePatch(runtime, section, device, patch, true) });
-    }
-  }
-  return items;
+  return entries.map(({ section, device, patch }) => ({
+    section, device, patch: sanitizePatch(runtime, section, device, patch, true),
+  }));
 }
 
 function preflight(runtime, item) {
@@ -353,57 +352,28 @@ function runBatch(runtime, operation, items, options = {}) {
   });
 }
 
-export function demoAction(runtime, body) {
-  body ||= {};
-  const s = runtime.home.state, config = runtime.config;
-  if (body.kind === 'scene') {
-    const scene = config.scenes.find(d => d.id === body.id);
-    if (!scene) throw new runtime.WebOSError('Unknown scene.', 'UNKNOWN_SCENE');
-    for (const section of ['lights', 'acs'])
-      for (const [id, value] of Object.entries(s[section]))
-        Object.assign(value, scene[section]['*'] || {}, scene[section][id] || {});
-    s.scene = scene.id;
-  } else if (body.kind === 'allLights' || body.kind === 'room') {
-    if (body.kind === 'room' && !config.rooms.some(r => r.id === body.id)) throw new runtime.WebOSError('Unknown room.', 'UNKNOWN_ROOM');
-    for (const d of config.lights.filter(d => body.kind !== 'room' || d.room === body.id)) s.lights[d.id].on = !!body.on;
-    s.scene = null;
-  } else if (body.kind === 'light' && s.lights[body.id]) {
-    s.lights[body.id].on = !!body.on; s.scene = null;
-  } else if (body.kind === 'acPower' && s.acs[body.id]) {
-    s.acs[body.id].on = !!body.on; s.scene = null;
-  } else if (body.kind === 'acTarget' && s.acs[body.id]) {
-    const d = config.acs.find(d => d.id === body.id);
-    if (!Number.isFinite(body.target) || body.target < d.min || body.target > d.max) throw new runtime.WebOSError('Invalid target temperature.', 'INVALID_ACTION');
-    s.acs[body.id].target = body.target; s.scene = null;
-  } else throw new runtime.WebOSError('Unknown demo action.', 'INVALID_ACTION');
-  saveCachedState(runtime);
-  return { home: structuredClone(runtime.home) };
-}
-
 export function liveAction(runtime, body) {
   body ||= {};
   const config = runtime.config;
-  const light = id => config.lights.find(d => d.id === id);
-  const ac = id => config.acs.find(d => d.id === id);
   /** @type {{ section: 'lights' | 'acs', device: any, patch: Record<string, any>, refreshOnFailure?: boolean }[]} */
   let items = [];
   /** @type {{ scene?: boolean, sceneId?: string | null }} */
   let options = {};
-  if (body.kind === 'light' && light(body.id)) {
-    if (typeof body.on !== 'boolean') throw new runtime.WebOSError('Expected an on/off value.', 'INVALID_ACTION');
-    items = [{ section: 'lights', device: light(body.id), patch: { on: body.on } }];
-  } else if (body.kind === 'lightSet' && light(body.id)) {
-    const raw = Object.fromEntries(['on', 'brightness', 'temp', 'color'].filter(k => Object.hasOwn(body, k)).map(k => [k, body[k]]));
-    if (!Object.keys(raw).length) throw new runtime.WebOSError('Nothing to change.', 'INVALID_ACTION');
-    items = [{ section: 'lights', device: light(body.id), patch: sanitizePatch(runtime, 'lights', light(body.id), raw) }];
-  } else if (body.kind === 'acPower' && ac(body.id)) {
-    if (typeof body.on !== 'boolean') throw new runtime.WebOSError('Expected an on/off value.', 'INVALID_ACTION');
-    items = [{ section: 'acs', device: ac(body.id), patch: { on: body.on } }];
-  } else if (body.kind === 'acTarget' && ac(body.id)) {
-    const device = ac(body.id);
-    if (!Number.isFinite(body.target) || body.target < device.min || body.target > device.max)
-      throw new runtime.WebOSError('Invalid target temperature.', 'INVALID_ACTION');
-    items = [{ section: 'acs', device, patch: { target: body.target } }];
+  if (body.kind === 'light' || body.kind === 'lightSet') {
+    const light = config.lights.find(d => d.id === body.id);
+    if (!light) throw new runtime.WebOSError('Unknown action.', 'INVALID_ACTION');
+    if (body.kind === 'light') {
+      items = [{ section: 'lights', device: light, patch: sanitizePatch(runtime, 'lights', light, { on: body.on }) }];
+    } else {
+      const raw = Object.fromEntries(['on', 'brightness', 'temp', 'color'].filter(k => Object.hasOwn(body, k)).map(k => [k, body[k]]));
+      if (!Object.keys(raw).length) throw new runtime.WebOSError('Nothing to change.', 'INVALID_ACTION');
+      items = [{ section: 'lights', device: light, patch: sanitizePatch(runtime, 'lights', light, raw) }];
+    }
+  } else if (body.kind === 'acPower' || body.kind === 'acTarget') {
+    const ac = config.acs.find(d => d.id === body.id);
+    if (!ac) throw new runtime.WebOSError('Unknown action.', 'INVALID_ACTION');
+    const patch = body.kind === 'acPower' ? { on: body.on } : { target: body.target };
+    items = [{ section: 'acs', device: ac, patch: sanitizePatch(runtime, 'acs', ac, patch) }];
   } else if (body.kind === 'scene' || body.kind === 'allLights' || body.kind === 'room') {
     if (body.kind === 'scene') {
       const scene = config.scenes.find(s => s.id === body.id);
@@ -414,10 +384,10 @@ export function liveAction(runtime, body) {
       runtime.home.state.scene = null;
     } else {
       if (body.kind === 'room' && !config.rooms.some(r => r.id === body.id)) throw new runtime.WebOSError('Unknown room.', 'UNKNOWN_ROOM');
-      if (typeof body.on !== 'boolean') throw new runtime.WebOSError('Expected an on/off value.', 'INVALID_ACTION');
+      const on = requireBoolean(runtime, body.on);
       items = config.lights
         .filter(device => body.kind !== 'room' || device.room === body.id)
-        .map(device => ({ section: 'lights', device, patch: { on: body.on } }));
+        .map(device => ({ section: 'lights', device, patch: { on } }));
       runtime.home.state.scene = null;
     }
   } else throw new runtime.WebOSError('Unknown action.', 'INVALID_ACTION');

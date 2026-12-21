@@ -15,7 +15,6 @@ const BRIGHTNESS_STEP = 0.1;
 const BRIGHTNESS_MIN = 0.05;
 const BRIGHTNESS_MAX = 1;
 const TEMP_STEP = 300;
-const MID_TEMPERATURE = 3000;
 
 export const COLOR_SWATCHES = [
   { name: 'Warm', hex: '#ff9f43' },
@@ -152,26 +151,19 @@ export function attachLightRowInput(button, options = {}) {
     onToggle();
   };
 
-  button.addEventListener('keydown', onKeyDown);
-  button.addEventListener('keyup', onKeyUp);
-  button.addEventListener('blur', onBlur);
-  button.addEventListener('pointerdown', onPointerDown);
-  button.addEventListener('pointerup', onPointerEnd);
-  button.addEventListener('pointercancel', onPointerEnd);
-  button.addEventListener('pointerleave', onPointerEnd);
-  button.addEventListener('click', onClick);
+  /** @type {Array<[string, (event: any) => void]>} */
+  const listeners = [
+    ['keydown', onKeyDown], ['keyup', onKeyUp], ['blur', onBlur],
+    ['pointerdown', onPointerDown], ['pointerup', onPointerEnd],
+    ['pointercancel', onPointerEnd], ['pointerleave', onPointerEnd],
+    ['click', onClick],
+  ];
+  for (const [event, handler] of listeners) button.addEventListener(event, handler);
 
   return function detach() {
     cancelAll();
     suppressNextClick = false;
-    button.removeEventListener('keydown', onKeyDown);
-    button.removeEventListener('keyup', onKeyUp);
-    button.removeEventListener('blur', onBlur);
-    button.removeEventListener('pointerdown', onPointerDown);
-    button.removeEventListener('pointerup', onPointerEnd);
-    button.removeEventListener('pointercancel', onPointerEnd);
-    button.removeEventListener('pointerleave', onPointerEnd);
-    button.removeEventListener('click', onClick);
+    for (const [event, handler] of listeners) button.removeEventListener(event, handler);
   };
 }
 
@@ -264,99 +256,94 @@ export function createLightControlsPanel(options = /** @type {LightPanelOptions}
   panel.append(header);
   const actions = [power];
 
-  let brightnessReadout = null;
-  const brightnessPresets = [];
-  if (caps.brightness) {
-    const section = el('div', 'light-section light-brightness', undefined, doc);
-    section.append(el('h3', 'light-section-title', 'Brightness', doc));
+  /**
+   * Build one stepper + preset control section and return its state sync callback.
+   * @param {{ cls: string, title: string, subject: string, presets: number[], format: (v: number) => string, readValue: (s: any) => number, onStep: (dir: -1 | 1) => void, onSelect: (v: number) => void }} cfg
+   * @returns {(state: any) => void}
+   */
+  const createStepperSection = ({ cls, title: headingText, subject, presets: values, format, readValue, onStep, onSelect }) => {
+    const section = el('div', `light-section ${cls}`, undefined, doc);
+    section.append(el('h3', 'light-section-title', headingText, doc));
     const controls = el('div', 'light-control', undefined, doc);
-    const minus = lightButton(doc, 'step light-step', 'Decrease brightness');
+    const minus = lightButton(doc, 'step light-step', `Decrease ${subject}`);
     minus.append(el('span', 'step-sign', '-', doc));
     const readout = el('span', 'light-readout', undefined, doc);
     readout.setAttribute('role', 'status');
     readout.setAttribute('aria-live', 'polite');
     readout.setAttribute('aria-atomic', 'true');
-    const plus = lightButton(doc, 'step light-step', 'Increase brightness');
+    const plus = lightButton(doc, 'step light-step', `Increase ${subject}`);
     plus.append(el('span', 'step-sign', '+', doc));
-
-    const applyBrightness = (delta) => {
-      const state = readState();
-      const current = Number.isFinite(state.brightness) ? state.brightness : 0.75;
-      const next = Math.min(BRIGHTNESS_MAX, Math.max(BRIGHTNESS_MIN, Math.round((current + delta) * 100) / 100));
-      onAction({ kind: 'lightSet', id: device.id, on: true, brightness: next });
-    };
-    minus.addEventListener('click', () => applyBrightness(-BRIGHTNESS_STEP));
-    plus.addEventListener('click', () => applyBrightness(BRIGHTNESS_STEP));
+    minus.addEventListener('click', () => onStep(-1));
+    plus.addEventListener('click', () => onStep(1));
     controls.append(minus, readout, plus);
     actions.push(minus, plus);
 
     const presets = el('div', 'light-presets', undefined, doc);
-    for (const value of [0.25, 0.5, 0.75, 1]) {
-      const percent = Math.round(value * 100);
-      const preset = lightButton(doc, 'light-preset', `Set brightness ${percent}%`);
+    const presetButtons = [];
+    for (const value of values) {
+      const text = format(value);
+      const preset = lightButton(doc, 'light-preset', `Set ${subject} ${text}`);
       preset.dataset.value = String(value);
       preset.setAttribute('data-value', String(value));
-      preset.append(el('span', '', `${percent}%`, doc));
-      preset.addEventListener('click', () => onAction({ kind: 'lightSet', id: device.id, on: true, brightness: value }));
+      preset.append(el('span', '', text, doc));
+      preset.addEventListener('click', () => onSelect(value));
       presets.append(preset);
-      brightnessPresets.push(preset);
+      presetButtons.push(preset);
       actions.push(preset);
     }
 
     section.append(controls, presets);
     panel.append(section);
-    brightnessReadout = readout;
+
+    return (state) => {
+      const text = format(readValue(state));
+      if (readout.textContent !== text) readout.textContent = text;
+      for (const preset of presetButtons) {
+        preset.setAttribute('aria-pressed', String(text === format(Number(preset.dataset.value))));
+      }
+    };
+  };
+
+  /** @type {Array<(state: any) => void>} */
+  const syncSections = [];
+  if (caps.brightness) {
+    const readBrightness = (state) => (Number.isFinite(state.brightness) ? state.brightness : 0.75);
+    syncSections.push(createStepperSection({
+      cls: 'light-brightness',
+      title: 'Brightness',
+      subject: 'brightness',
+      presets: [0.25, 0.5, 0.75, 1],
+      format: value => `${Math.round(value * 100)}%`,
+      readValue: readBrightness,
+      onStep: (direction) => {
+        const next = Math.min(BRIGHTNESS_MAX, Math.max(BRIGHTNESS_MIN, Math.round((readBrightness(readState()) + direction * BRIGHTNESS_STEP) * 100) / 100));
+        onAction({ kind: 'lightSet', id: device.id, on: true, brightness: next });
+      },
+      onSelect: value => onAction({ kind: 'lightSet', id: device.id, on: true, brightness: value }),
+    }));
   }
 
-  let tempReadout = null;
-  let tempFallback = MID_TEMPERATURE;
-  const tempPresets = [];
   if (caps.temp) {
     const minTemp = Number.isFinite(caps.minTemp) ? caps.minTemp : DEFAULT_CAPABILITIES.minTemp;
     const maxTemp = Number.isFinite(caps.maxTemp) ? caps.maxTemp : DEFAULT_CAPABILITIES.maxTemp;
     const low = Math.min(minTemp, maxTemp);
     const high = Math.max(minTemp, maxTemp);
-    tempFallback = Math.round((low + high) / 2);
+    const tempFallback = Math.round((low + high) / 2);
     const standard = KELVIN_PRESETS.filter(kelvin => kelvin >= low && kelvin <= high);
     const values = standard.length ? standard : [...new Set([low, tempFallback, high])];
-
-    const section = el('div', 'light-section light-temp', undefined, doc);
-    section.append(el('h3', 'light-section-title', 'Color temperature', doc));
-    const controls = el('div', 'light-control', undefined, doc);
-    const minus = lightButton(doc, 'step light-step', 'Decrease color temperature');
-    minus.append(el('span', 'step-sign', '-', doc));
-    const readout = el('span', 'light-readout', undefined, doc);
-    readout.setAttribute('role', 'status');
-    readout.setAttribute('aria-live', 'polite');
-    readout.setAttribute('aria-atomic', 'true');
-    const plus = lightButton(doc, 'step light-step', 'Increase color temperature');
-    plus.append(el('span', 'step-sign', '+', doc));
-
-    const applyTemp = (delta) => {
-      const state = readState();
-      const next = Math.min(high, Math.max(low, Math.round(tempOr(state, tempFallback) + delta)));
-      onAction({ kind: 'lightSet', id: device.id, on: true, temp: next, color: null });
-    };
-    minus.addEventListener('click', () => applyTemp(-TEMP_STEP));
-    plus.addEventListener('click', () => applyTemp(TEMP_STEP));
-    controls.append(minus, readout, plus);
-    actions.push(minus, plus);
-
-    const presets = el('div', 'light-presets', undefined, doc);
-    for (const value of values) {
-      const preset = lightButton(doc, 'light-preset', `Set color temperature ${value}K`);
-      preset.dataset.value = String(value);
-      preset.setAttribute('data-value', String(value));
-      preset.append(el('span', '', `${value}K`, doc));
-      preset.addEventListener('click', () => onAction({ kind: 'lightSet', id: device.id, on: true, temp: value, color: null }));
-      presets.append(preset);
-      tempPresets.push(preset);
-      actions.push(preset);
-    }
-
-    section.append(controls, presets);
-    panel.append(section);
-    tempReadout = readout;
+    syncSections.push(createStepperSection({
+      cls: 'light-temp',
+      title: 'Color temperature',
+      subject: 'color temperature',
+      presets: values,
+      format: value => `${Math.round(value)}K`,
+      readValue: state => tempOr(state, tempFallback),
+      onStep: (direction) => {
+        const next = Math.min(high, Math.max(low, Math.round(tempOr(readState(), tempFallback) + direction * TEMP_STEP)));
+        onAction({ kind: 'lightSet', id: device.id, on: true, temp: next, color: null });
+      },
+      onSelect: value => onAction({ kind: 'lightSet', id: device.id, on: true, temp: value, color: null }),
+    }));
   }
 
   const swatches = [];
@@ -397,25 +384,7 @@ export function createLightControlsPanel(options = /** @type {LightPanelOptions}
     powerLabel.textContent = powerText;
     power.classList.toggle('on', on);
 
-    if (brightnessReadout) {
-      const brightness = Number.isFinite(state.brightness) ? state.brightness : 0.75;
-      const percent = Math.round(brightness * 100);
-      const text = `${percent}%`;
-      if (brightnessReadout.textContent !== text) brightnessReadout.textContent = text;
-      for (const preset of brightnessPresets) {
-        preset.setAttribute('aria-pressed', String(percent === Math.round(Number(preset.dataset.value) * 100)));
-      }
-    }
-
-    if (tempReadout) {
-      const temp = tempOr(state, tempFallback);
-      const kelvin = Math.round(temp);
-      const text = `${kelvin}K`;
-      if (tempReadout.textContent !== text) tempReadout.textContent = text;
-      for (const preset of tempPresets) {
-        preset.setAttribute('aria-pressed', String(kelvin === Number(preset.dataset.value)));
-      }
-    }
+    for (const syncSection of syncSections) syncSection(state);
 
     const color = typeof state.color === 'string' ? state.color.toLowerCase() : '';
     for (const swatch of swatches) {

@@ -57,3 +57,38 @@ test('attachNavigation routes orbit, zoom, reset, and Enter/Escape keys while or
   assert.equal(state.orbiting, false);
   nav.detach();
 });
+
+test('attachNavigation notifies orbiting setter on Enter, Escape, BrowserBack, and webOS Back (461)', () => {
+  let onKeyDown;
+  const doc = {
+    activeElement: null,
+    addEventListener: (_type, fn) => { onKeyDown = fn; },
+    removeEventListener() {},
+    querySelector: () => null,
+  };
+  let orbiting = false;
+  const transitions = [];
+  const state = {
+    app: /** @type {any} */ ({ querySelectorAll: () => [] }),
+    sceneNodes: new Map(),
+    modal: null,
+    room: 'all',
+    deviceKind: 'lights',
+    get orbiting() { return orbiting; },
+    set orbiting(value) { orbiting = value; transitions.push(value); },
+    world: { orbit() {} },
+    closeModal() {},
+    selectRoom() {},
+  };
+
+  const nav = attachNavigation(state, { document: /** @type {any} */ (doc), window: /** @type {any} */ ({ close() {} }) });
+  for (const event of [{ key: 'Enter' }, { key: 'Escape' }, { key: 'BrowserBack' }, { key: 'Unidentified', keyCode: 461 }]) {
+    orbiting = true;
+    let prevented = false;
+    onKeyDown({ ...event, preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.equal(orbiting, false);
+  }
+  assert.deepEqual(transitions, [false, false, false, false]);
+  nav.detach();
+});

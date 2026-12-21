@@ -7,6 +7,7 @@
     "dev": "vite --mode webos --host 127.0.0.1",
     "build": "vite build --mode webos --base=./ && node webos/package.mjs",
     "build:webos": "node --run build",
+    "package:ipk": "ares-package dist --outdir ../.local/webos",
     "lint": "node webos/lint.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test webos/*.test.mjs",
@@ -22,6 +23,7 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
+    "@webos-tools/cli": "3.2.6",
     "typescript": "5.9.3",
     "vite": "8.3.4",
     "ws": "8.23.1"
