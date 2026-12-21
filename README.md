@@ -27,7 +27,7 @@ pnpm run check
 Package an `.ipk`:
 
 ```sh
-npx --yes --package=@webos-tools/cli@3.2.6 ares-package dist --outdir ../.local/webos
+pnpm run package:ipk
 ```
 
 Prebuilt `.ipk` files are attached to GitHub Releases and every CI run. See [docs/webos.md](docs/webos.md) for architecture, Keymanager3 constraints, and installation notes (including the warning against enabling LG Developer Mode on already-rooted TVs).
