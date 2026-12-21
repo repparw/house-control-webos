@@ -64,6 +64,11 @@ test('confirms Reset bundled demo before deleting saved floor plan and cached st
     plan: localStorage.getItem('house-control:webos:demo:v1'),
     state: localStorage.getItem('house-control:webos:state:v1'),
   }));
+  // Cache writes are debounced. Compare Cancel against the persisted toggle.
+  await expect.poll(async () => {
+    const { state } = await readStorage();
+    return JSON.parse(state)?.state.lights['spare-light'].on;
+  }).toBe(false);
   const before = await readStorage();
   expect(before.plan).toBeTruthy();
   expect(before.state).toBeTruthy();
