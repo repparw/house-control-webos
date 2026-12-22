@@ -222,7 +222,7 @@ for (const theme of [
       expect(m.vsParent, `${theme.name} ${selector} contrast vs parent`).toBeGreaterThanOrEqual(3.0);
     }
 
-    // 4. Light modal .light-preset borders (>= 3.0:1 vs parent container).
+    // 4. Light modal .light-preset and .color-swatch borders (>= 3.0:1 vs parent container).
     await page.locator('.device-filter[data-kind="lights"]').click();
     await page.locator('.light-adjust:not([hidden])').first().click();
     await expect(page.locator('.light-modal')).toBeVisible();
@@ -231,6 +231,27 @@ for (const theme of [
     const presetMeasure = await measureBorderContrast(preset);
     expect(presetMeasure.borderColor, `${theme.name} .light-preset border-color`).toBe(theme.controlBorder);
     expect(presetMeasure.vsParent, `${theme.name} .light-preset contrast vs parent`).toBeGreaterThanOrEqual(3.0);
+
+    const unselectedSwatch = page.locator('.color-swatch[aria-pressed="false"]').first();
+    await expect(unselectedSwatch).toBeVisible();
+    const swatchColor = await unselectedSwatch.getAttribute('data-color');
+    const swatch = page.locator(`.color-swatch[data-color="${swatchColor}"]`);
+    const swatchMeasure = await measureBorderContrast(swatch);
+    expect(swatchMeasure.borderWidth, `${theme.name} .color-swatch border-width`).toBe('2px');
+    expect(swatchMeasure.borderStyle, `${theme.name} .color-swatch border-style`).toBe('solid');
+    expect(swatchMeasure.borderColor, `${theme.name} .color-swatch border-color`).toBe(theme.controlBorder);
+    expect(swatchMeasure.vsParent, `${theme.name} .color-swatch contrast vs parent`).toBeGreaterThanOrEqual(3.0);
+
+    await swatch.hover();
+    await expect(swatch).toHaveCSS('border-top-color', theme.controlBorderActive);
+    await page.mouse.move(0, 0);
+
+    const swatchBefore = await swatch.boundingBox();
+    await swatch.click();
+    await expect(swatch).toHaveAttribute('aria-pressed', 'true');
+    const swatchAfter = await swatch.boundingBox();
+    expect(Math.abs(swatchAfter.width - swatchBefore.width), `${theme.name} .color-swatch width shift`).toBeLessThan(0.05);
+    expect(Math.abs(swatchAfter.height - swatchBefore.height), `${theme.name} .color-swatch height shift`).toBeLessThan(0.05);
     await page.locator('.light-modal .back-button').click();
 
     // 5. Settings .secondary buttons and .appearance-option.selected pill + zero layout shift.
