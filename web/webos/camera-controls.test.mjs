@@ -58,7 +58,7 @@ test('attachNavigation routes orbit, zoom, reset, and Enter/Escape keys while or
   nav.detach();
 });
 
-test('attachNavigation yields Enter to focused buttons while orbiting and exits on #orbit or non-interactive focus', () => {
+test('attachNavigation yields Enter only to enabled camera toolbar buttons while orbiting and exits otherwise', () => {
   let onKeyDown;
   const body = { tagName: 'BODY' };
   const documentElement = { tagName: 'HTML' };
@@ -83,35 +83,45 @@ test('attachNavigation yields Enter to focused buttons while orbiting and exits 
   };
 
   const nav = attachNavigation(state, { document: /** @type {any} */ (doc), window: /** @type {any} */ ({ close() {} }) });
-  const pressEnter = () => {
+  const press = (event) => {
     let prevented = false;
-    onKeyDown({ key: 'Enter', preventDefault() { prevented = true; } });
+    onKeyDown({ ...event, preventDefault() { prevented = true; } });
     return prevented;
   };
 
-  // Focused interactive controls other than #orbit keep native Enter activation.
-  for (const active of [
-    { id: 'all-off', matches: sel => sel === '#all-off' },
-    { id: '', matches: sel => sel === '.camera-button' },
-    { id: 'all-off' },
-  ]) {
+  const enabledCameraButton = {
+    id: '',
+    disabled: false,
+    matches: sel => sel === '#camera-controls .camera-button:not(:disabled)',
+  };
+
+  // Enabled camera toolbar buttons keep native Enter activation.
+  state.orbiting = true;
+  doc.activeElement = enabledCameraButton;
+  assert.equal(press({ key: 'Enter' }), false);
+  assert.equal(state.orbiting, true);
+
+  // Back (461) and Escape still exit 3D mode when a camera toolbar button is focused.
+  for (const event of [{ key: 'Unidentified', keyCode: 461 }, { key: 'Escape' }]) {
     state.orbiting = true;
-    doc.activeElement = active;
-    assert.equal(pressEnter(), false);
-    assert.equal(state.orbiting, true);
+    doc.activeElement = enabledCameraButton;
+    assert.equal(press(event), true);
+    assert.equal(state.orbiting, false);
   }
 
-  // #orbit, document.body, document.documentElement, and null still exit 3D mode on Enter.
+  // Disabled camera buttons, other controls (#all-off, #orbit), and non-interactive focus exit 3D mode on Enter.
   for (const active of [
-    { id: 'orbit' },
-    { id: '', matches: sel => sel === '#orbit' },
+    { id: '', disabled: true, matches: sel => sel === '#camera-controls .camera-button:not(:disabled)' },
+    { id: '', disabled: true, matches: () => false },
+    { id: 'all-off', disabled: false, matches: sel => sel === '#all-off' },
+    { id: 'orbit', disabled: false, matches: sel => sel === '#orbit' },
     body,
     documentElement,
     null,
   ]) {
     state.orbiting = true;
     doc.activeElement = active;
-    assert.equal(pressEnter(), true);
+    assert.equal(press({ key: 'Enter' }), true);
     assert.equal(state.orbiting, false);
   }
   nav.detach();

@@ -220,7 +220,11 @@ export function attachNavigation(state, options = {}) {
         state.resetView?.();
       } else if (event.key === 'Enter') {
         const active = doc.activeElement;
-        if (!active || active === doc.body || active === doc.documentElement || active.id === 'orbit' || active.matches?.('#orbit')) {
+        const isCameraButton = Boolean(
+          active?.matches?.('#camera-controls .camera-button:not(:disabled)')
+          && !(/** @type {HTMLButtonElement} */ (active).disabled),
+        );
+        if (!isCameraButton) {
           event.preventDefault();
           back();
         }
