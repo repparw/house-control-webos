@@ -219,8 +219,11 @@ export function attachNavigation(state, options = {}) {
         event.preventDefault();
         state.resetView?.();
       } else if (event.key === 'Enter') {
-        event.preventDefault();
-        back();
+        const active = doc.activeElement;
+        if (!active || active === doc.body || active === doc.documentElement || active.id === 'orbit' || active.matches?.('#orbit')) {
+          event.preventDefault();
+          back();
+        }
       }
       return;
     }

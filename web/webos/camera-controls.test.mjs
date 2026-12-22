@@ -58,6 +58,65 @@ test('attachNavigation routes orbit, zoom, reset, and Enter/Escape keys while or
   nav.detach();
 });
 
+test('attachNavigation yields Enter to focused buttons while orbiting and exits on #orbit or non-interactive focus', () => {
+  let onKeyDown;
+  const body = { tagName: 'BODY' };
+  const documentElement = { tagName: 'HTML' };
+  const doc = {
+    activeElement: null,
+    body,
+    documentElement,
+    addEventListener: (_type, fn) => { onKeyDown = fn; },
+    removeEventListener() {},
+    querySelector: () => null,
+  };
+  const state = {
+    app: /** @type {any} */ ({ querySelectorAll: () => [] }),
+    sceneNodes: new Map(),
+    modal: null,
+    room: 'all',
+    deviceKind: 'lights',
+    orbiting: true,
+    world: { orbit() {} },
+    closeModal() {},
+    selectRoom() {},
+  };
+
+  const nav = attachNavigation(state, { document: /** @type {any} */ (doc), window: /** @type {any} */ ({ close() {} }) });
+  const pressEnter = () => {
+    let prevented = false;
+    onKeyDown({ key: 'Enter', preventDefault() { prevented = true; } });
+    return prevented;
+  };
+
+  // Focused interactive controls other than #orbit keep native Enter activation.
+  for (const active of [
+    { id: 'all-off', matches: sel => sel === '#all-off' },
+    { id: '', matches: sel => sel === '.camera-button' },
+    { id: 'all-off' },
+  ]) {
+    state.orbiting = true;
+    doc.activeElement = active;
+    assert.equal(pressEnter(), false);
+    assert.equal(state.orbiting, true);
+  }
+
+  // #orbit, document.body, document.documentElement, and null still exit 3D mode on Enter.
+  for (const active of [
+    { id: 'orbit' },
+    { id: '', matches: sel => sel === '#orbit' },
+    body,
+    documentElement,
+    null,
+  ]) {
+    state.orbiting = true;
+    doc.activeElement = active;
+    assert.equal(pressEnter(), true);
+    assert.equal(state.orbiting, false);
+  }
+  nav.detach();
+});
+
 test('attachNavigation notifies orbiting setter on Enter, Escape, BrowserBack, and webOS Back (461)', () => {
   let onKeyDown;
   const doc = {

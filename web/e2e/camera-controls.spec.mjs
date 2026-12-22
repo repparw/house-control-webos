@@ -92,6 +92,30 @@ test('Explore in 3D exposes single-pointer camera toolbar buttons for orbit, zoo
   await expect(zoomOut).toBeEnabled();
   await expect.poll(async () => moved(initial, await readPoint(page)), { timeout: 15_000 }).toBeLessThan(0.005);
 
+  // Enter on a focused .camera-button activates the button without exiting 3D mode.
+  await rotateLeft.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(orbit).toHaveClass(/active/);
+  await expect(orbit).toHaveAttribute('aria-pressed', 'true');
+  await expect(toolbar).toBeVisible();
+  await expect.poll(async () => moved(initial, await readPoint(page)), { timeout: 10_000 }).toBeGreaterThan(0.005);
+
+  // Enter on focused #all-off activates Lights off without exiting 3D mode.
+  const firstLight = page.locator('.light-row').first();
+  if ((await page.locator('.light-row.on').count()) === 0) {
+    await firstLight.click();
+    await expect(page.locator('.light-row.on')).not.toHaveCount(0);
+  }
+  const allOff = page.locator('#all-off');
+  await allOff.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.light-row.on')).toHaveCount(0);
+  await expect(page.locator('#summary')).toContainText('All lights off');
+  await expect(orbit).toHaveClass(/active/);
+  await expect(orbit).toHaveAttribute('aria-pressed', 'true');
+  await expect(toolbar).toBeVisible();
+
   await rotateLeft.focus();
   await page.keyboard.press('Escape');
   await expect(toolbar).toBeHidden();
