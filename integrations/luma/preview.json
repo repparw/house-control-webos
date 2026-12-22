@@ -1,0 +1,7 @@
+{
+  "source": "synthetic",
+  "lights": [
+    {"id": "living_room", "available": true, "on": true},
+    {"id": "kitchen", "available": true, "on": false}
+  ]
+}
