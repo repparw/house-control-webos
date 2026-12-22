@@ -102,7 +102,7 @@ test('Explore in 3D exposes single-pointer camera toolbar buttons for orbit, zoo
   await expect.poll(async () => moved(initial, await readPoint(page)), { timeout: 10_000 }).toBeGreaterThan(0.005);
 
   // Enter on focused #all-off exits 3D mode without turning off the lights.
-  const firstLight = page.locator('.light-row').first();
+  const firstLight = page.locator('.light-row:not(:disabled)').first();
   if ((await page.locator('.light-row.on').count()) === 0) {
     await firstLight.click();
     await expect(page.locator('.light-row.on')).not.toHaveCount(0);
@@ -115,6 +115,19 @@ test('Explore in 3D exposes single-pointer camera toolbar buttons for orbit, zoo
   await expect(orbit).not.toHaveClass(/active/);
   await expect(orbit).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('.light-row.on')).toHaveCount(lightsOnBefore);
+
+  // Enter on a focused enabled .light-row exits 3D mode without toggling the row on keyup.
+  await orbit.click();
+  await expect(toolbar).toBeVisible();
+  const rowPressedBefore = await firstLight.getAttribute('aria-pressed');
+  const demoLightsBefore = await page.evaluate(() => structuredClone(window.__houseTV.state.lights));
+  await firstLight.focus();
+  await page.keyboard.press('Enter');
+  await expect(toolbar).toBeHidden();
+  await expect(orbit).not.toHaveClass(/active/);
+  await expect(orbit).toHaveAttribute('aria-pressed', 'false');
+  await expect(firstLight).toHaveAttribute('aria-pressed', rowPressedBefore);
+  expect(await page.evaluate(() => window.__houseTV.state.lights)).toEqual(demoLightsBefore);
 
   // Back (461) still exits 3D mode from the camera toolbar and restores focus to #orbit.
   await orbit.click();

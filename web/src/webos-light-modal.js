@@ -53,6 +53,7 @@ export function shouldIgnoreDeviceRepeat(event) {
  * @param {{
  *   onToggle?: () => void,
  *   onLongPress?: () => void,
+ *   isOrbiting?: () => boolean,
  *   longPressMs?: number,
  *   setTimer?: (callback: () => void, ms: number) => any,
  *   clearTimer?: (handle: any) => void,
@@ -63,6 +64,7 @@ export function attachLightRowInput(button, options = {}) {
   const {
     onToggle = () => {},
     onLongPress = () => {},
+    isOrbiting = () => false,
     longPressMs = LONG_PRESS_MS,
     setTimer = setTimeout,
     clearTimer = clearTimeout,
@@ -101,6 +103,10 @@ export function attachLightRowInput(button, options = {}) {
     const enter = event.key === 'Enter' || event.keyCode === 13;
     const space = event.key === ' ';
     if (!enter && !space) return;
+    if (enter && isOrbiting()) {
+      cancelHold();
+      return;
+    }
     if (event.repeat || button.disabled) {
       event.preventDefault();
       return;
