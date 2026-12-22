@@ -51,7 +51,7 @@ function loadQRCode() {
 }
 
 /** @param {string} value @param {number} size */
-export function qr(value, size) {
+function qr(value, size) {
   const c = el('canvas', 'info-qr');
   c.setAttribute('aria-hidden', 'true');
   loadQRCode()
@@ -227,11 +227,110 @@ export function createModalController(deps) {
     showModal(panel, { initialFocus: backButton });
   }
 
-  /** @param {boolean} enabled */
-  async function switchDemo(enabled) {
-    await credentials.clear();
-    await api('/api/demo', { enabled });
-    await rebootHome();
+  /**
+   * @param {{
+   *   panel: HTMLElement,
+   *   message: HTMLElement,
+   *   isActive: () => boolean,
+   *   title: string,
+   *   description: string,
+   *   descriptionId?: string,
+   *   confirmLabel: string,
+   *   confirmIcon: string,
+   *   returnFocus: HTMLElement,
+   *   onConfirm: () => Promise<void>,
+   * }} options
+   */
+  function confirmAction({ panel, message, isActive, title, description: descriptionText, descriptionId = 'webos-confirm-description', confirmLabel, confirmIcon, returnFocus, onConfirm }) {
+    if (!isActive()) return;
+    const confirmation = el('section', 'sync-panel');
+    confirmation.tabIndex = -1;
+    const description = el('p', 'sync-description', descriptionText);
+    description.id = descriptionId;
+    description.style.overflowWrap = 'anywhere';
+    confirmation.style.maxHeight = '90vh';
+    confirmation.style.overflow = 'auto';
+    const actions = el('div', 'import-row');
+    let submitting = false;
+
+    function returnToConnections() {
+      if (!isActive()) return;
+      showModal(panel, { initialFocus: returnFocus });
+    }
+
+    const cancel = button('Cancel', 'ArrowLeft', returnToConnections, 'secondary');
+    const confirmButton = button(confirmLabel, confirmIcon, async () => {
+      if (submitting || !isActive() || !confirmation.isConnected) return;
+      submitting = true;
+      cancel.disabled = confirmButton.disabled = true;
+      confirmation.focus();
+      message.textContent = '';
+      try {
+        await onConfirm();
+      } catch (error) {
+        submitting = false;
+        cancel.disabled = confirmButton.disabled = false;
+        message.textContent = error.message;
+        returnToConnections();
+      }
+    }, 'primary');
+
+    actions.append(cancel, confirmButton);
+    confirmation.append(el('h2', '', title), description, actions);
+    showModal(confirmation, {
+      describedBy: description.id,
+      initialFocus: cancel,
+      canDismiss: () => !submitting,
+      onBack: returnToConnections,
+    });
+  }
+
+  /**
+   * @param {{
+   *   panel: HTMLElement,
+   *   message: HTMLElement,
+   *   isActive: () => boolean,
+   * }} options
+   */
+  function createFloorPlanInput({ panel, message, isActive }) {
+    const file = el('input');
+    file.type = 'file';
+    file.accept = '.json,application/json';
+    file.setAttribute('aria-label', 'Import floor plan JSON');
+    file.onchange = async () => {
+      const selected = file.files?.[0];
+      if (!selected || file.disabled) return;
+      file.value = '';
+      file.disabled = true;
+      message.textContent = '';
+      try {
+        if (selected.size > 512 * 1024) throw new Error('Floor plan must be 512 KiB or less.');
+        const payload = JSON.parse(await selected.text());
+        const plan = payload?.plan ?? payload;
+        const preview = await api('/api/webos/plan/preview', { plan });
+        confirmAction({
+          panel,
+          message,
+          isActive,
+          title: 'Replace floor plan',
+          description: `Replace the current floor plan with “${preview.plan.name}”?`,
+          descriptionId: 'webos-import-description',
+          confirmLabel: 'Replace floor plan',
+          confirmIcon: 'Check',
+          returnFocus: file,
+          async onConfirm() {
+            await api('/api/import', { plan, confirm: true });
+            await rebootHome();
+          },
+        });
+      } catch (error) {
+        message.textContent = error.message;
+      } finally {
+        file.disabled = false;
+        if (isActive() && panel.isConnected) file.focus();
+      }
+    };
+    return file;
   }
 
   async function openSettings() {
@@ -242,76 +341,20 @@ export function createModalController(deps) {
     message.setAttribute('role', 'status');
     const haStatus = await api('/api/webos/ha/status');
     if (requestId !== settingsRequest) return;
-    panel.append(
-      el('h2', '', 'House Control for webOS'),
-      el('p', 'sync-description', 'Import your floor plan and connect directly to Home Assistant on your local network.'),
-    );
+    panel.append(el('h2', '', 'House Control for webOS'), el('p', 'sync-description', 'Import your floor plan and connect directly to Home Assistant on your local network.'));
     const version = appVersion();
     if (version) panel.append(el('p', 'sync-note app-version', `Version ${version}`));
-    const appearance = createAppearanceSelector({ mode: getAppearanceMode(), onChange: onAppearanceChange });
-    panel.append(el('p', 'sync-note', 'Appearance'), appearance.element);
+    panel.append(el('p', 'sync-note', 'Appearance'), createAppearanceSelector({ mode: getAppearanceMode(), onChange: onAppearanceChange }).element);
     /** @type {HTMLElement | null} */
     let connections = null;
-
-    /**
-     * @param {{
-     *   title: string,
-     *   description: string,
-     *   descriptionId?: string,
-     *   confirmLabel: string,
-     *   confirmIcon: string,
-     *   returnFocus: HTMLElement,
-     *   onConfirm: () => Promise<void>,
-     * }} options
-     */
-    function confirmAction({ title, description: descriptionText, descriptionId = 'webos-confirm-description', confirmLabel, confirmIcon, returnFocus, onConfirm }) {
-      if (modal !== connections) return;
-      const confirmation = el('section', 'sync-panel');
-      confirmation.tabIndex = -1;
-      const description = el('p', 'sync-description', descriptionText);
-      description.id = descriptionId;
-      description.style.overflowWrap = 'anywhere';
-      confirmation.style.maxHeight = '90vh';
-      confirmation.style.overflow = 'auto';
-      const actions = el('div', 'import-row');
-      let submitting = false;
-
-      function returnToConnections() {
-        if (modal !== connections) return;
-        showModal(panel, { initialFocus: returnFocus });
-      }
-
-      const cancel = button('Cancel', 'ArrowLeft', returnToConnections, 'secondary');
-      const confirmButton = button(confirmLabel, confirmIcon, async () => {
-        if (submitting || modal !== connections || !confirmation.isConnected) return;
-        submitting = true;
-        cancel.disabled = confirmButton.disabled = true;
-        confirmation.focus();
-        message.textContent = '';
-        try {
-          await onConfirm();
-        } catch (error) {
-          submitting = false;
-          cancel.disabled = confirmButton.disabled = false;
-          message.textContent = error.message;
-          if (modal === connections) returnToConnections();
-        }
-      }, 'primary');
-
-      actions.append(cancel, confirmButton);
-      confirmation.append(el('h2', '', title), description, actions);
-      showModal(confirmation, {
-        describedBy: description.id,
-        initialFocus: cancel,
-        canDismiss: () => !submitting,
-        onBack: returnToConnections,
-      });
-    }
+    const isActive = () => modal !== null && modal === connections;
+    const context = { panel, message, isActive };
 
     if (haStatus.connected || haStatus.reconnecting) {
       panel.append(el('p', 'sync-state', haStatus.connected ? 'Home Assistant connected · ' + haStatus.url : 'Home Assistant offline · reconnecting automatically'));
       const disconnectButton = button('Disconnect Home Assistant', 'Power', () => {
         confirmAction({
+          ...context,
           title: 'Disconnect Home Assistant',
           description: 'Disconnect Home Assistant and remove saved credentials from this TV?',
           confirmLabel: 'Disconnect Home Assistant',
@@ -339,63 +382,31 @@ export function createModalController(deps) {
         },
       }));
     }
-    const file = el('input');
-    file.type = 'file';
-    file.accept = '.json,application/json';
-    file.setAttribute('aria-label', 'Import floor plan JSON');
-    file.onchange = async () => {
-      const selected = file.files?.[0];
-      if (!selected || file.disabled) return;
-      file.value = '';
-      file.disabled = true;
-      message.textContent = '';
-      try {
-        if (selected.size > 512 * 1024) throw new Error('Floor plan must be 512 KiB or less.');
-        const payload = JSON.parse(await selected.text());
-        const plan = payload?.plan ?? payload;
-        const preview = await api('/api/webos/plan/preview', { plan });
-        confirmAction({
-          title: 'Replace floor plan',
-          description: `Replace the current floor plan with “${preview.plan.name}”?`,
-          descriptionId: 'webos-import-description',
-          confirmLabel: 'Replace floor plan',
-          confirmIcon: 'Check',
-          returnFocus: file,
-          async onConfirm() {
-            await api('/api/import', { plan, confirm: true });
-            await rebootHome();
-          },
-        });
-      } catch (error) {
-        message.textContent = error.message;
-      } finally {
-        file.disabled = false;
-        if (modal === connections && panel.isConnected) file.focus();
-      }
-    };
 
     const resetButton = button('Reset bundled demo', 'RefreshCw', () => {
       confirmAction({
+        ...context,
         title: 'Reset bundled demo',
         description: 'Reset to the bundled demo? This removes the saved floor plan, cached state, and Home Assistant credentials.',
         confirmLabel: 'Reset bundled demo',
         confirmIcon: 'RefreshCw',
         returnFocus: resetButton,
-        onConfirm: () => switchDemo(true),
+        async onConfirm() {
+          await credentials.clear();
+          await api('/api/demo');
+          await rebootHome();
+        },
       });
     }, 'secondary');
 
     panel.append(
-      el('p', 'sync-note', 'Import floor plan JSON'), file, message,
+      el('p', 'sync-note', 'Import floor plan JSON'), createFloorPlanInput(context), message,
       button('Back to home', 'ArrowLeft', closeModal, 'secondary'),
       resetButton,
       button('About', 'Info', () => openInfo('about'), 'secondary'),
       button('Support', 'HandHeart', () => openInfo('support'), 'secondary'),
     );
-    connections = showModal(panel, {
-      trigger,
-      initialFocus: /** @type {HTMLElement | null} */ (panel.querySelector('button')),
-    });
+    connections = showModal(panel, { trigger, initialFocus: /** @type {HTMLElement | null} */ (panel.querySelector('button')) });
   }
 
   return {

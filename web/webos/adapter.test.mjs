@@ -558,3 +558,32 @@ test('rejects invalid acPower and out-of-range acTarget payloads with INVALID_AC
     await webosAPI('/api/webos/ha/disconnect', {});
   }
 });
+
+test('foreground resume transitions connecting to connected and plan routes wrap invalid plans as PLAN_INVALID', async () => {
+  await install();
+  await connect();
+  await webosAPI('/api/webos/visibility', { visible: false });
+
+  let resuming;
+  try {
+    resuming = webosAPI('/api/webos/visibility', { visible: true });
+    await Promise.resolve();
+    const mid = await webosAPI('/api/home');
+    assert.equal(mid.connection.state, 'connecting');
+    assert.equal(mid.connection.label, 'Connecting to Home Assistant…');
+    const resumed = await resuming;
+    assert.equal(resumed.state, 'connected');
+  } finally {
+    await resuming?.catch(() => {});
+    await webosAPI('/api/webos/ha/disconnect', {});
+  }
+
+  await assert.rejects(
+    webosAPI('/api/webos/plan/preview', { plan: { rooms: [] } }),
+    error => error.code === 'PLAN_INVALID',
+  );
+  await assert.rejects(
+    webosAPI('/api/import', { plan: { rooms: [] }, confirm: true }),
+    error => error.code === 'PLAN_INVALID',
+  );
+});

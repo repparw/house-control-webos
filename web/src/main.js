@@ -140,6 +140,7 @@ function renderDevices() {
     lightRowDetach.push(attachLightRowInput(b, {
       onToggle: () => command({ kind: 'light', id: d.id, on: !store.state.lights[d.id].on }),
       onLongPress: () => modals.openLightModal(d),
+      isOrbiting: () => orbiting && !modals.modal,
     }));
     // On small TV chips the 3D lamp highlight would redraw the model on every move; keep focus instant there.
     const hover = goal => () => { const u = world?.lights.get(d.id); if (u && RES === 1) { u.hoverGoal = goal; world.setRunning(true); } };

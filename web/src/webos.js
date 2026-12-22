@@ -77,6 +77,10 @@ function setHASnapshot(states) {
   saveCachedState(runtime);
 }
 
+function isReconnecting(state) {
+  return runtime.foreground && !!runtime.haCredentials && !runtime.ha?.connected && state === 'offline';
+}
+
 function setConnectionStatus(state, label, error = null) {
   if (!runtime.home) return;
   runtime.home.mode = state === 'demo' || (runtime.home.mode === 'demo' && !runtime.haCredentials) ? 'demo' : 'standalone';
@@ -85,7 +89,7 @@ function setConnectionStatus(state, label, error = null) {
     state,
     foreground: runtime.foreground,
     connected: state === 'connected',
-    reconnecting: runtime.foreground && !!runtime.haCredentials && state === 'offline',
+    reconnecting: isReconnecting(state),
     stale: false,
     label,
     error,
@@ -99,18 +103,28 @@ function cancelReconnect() {
   runtime.reconnectTimer = null;
 }
 
+function closeHA(reason) {
+  const previous = runtime.ha;
+  runtime.ha = null;
+  if (runtime.pendingCommands.size) failAllPending(runtime, reason);
+  previous?.close();
+}
+
+function teardownHA(reason, { clearAddress = false } = {}) {
+  const generation = ++runtime.haGeneration;
+  cancelReconnect();
+  if (clearAddress) runtime.haAddress = '';
+  closeHA(reason);
+  return generation;
+}
+
 function queueReconnect(generation) {
   if (generation !== runtime.haGeneration || !runtime.haCredentials || !runtime.foreground || runtime.reconnectTimer !== null) return;
   const delay = Math.min(30000, 1000 * 2 ** Math.min(runtime.reconnectAttempt++, 5));
   runtime.reconnectTimer = setTimeout(async () => {
     runtime.reconnectTimer = null;
     if (generation !== runtime.haGeneration || !runtime.haCredentials || !runtime.foreground) return;
-    try {
-      await startHA(generation);
-    } catch (error) {
-      if (generation !== runtime.haGeneration) return;
-      handleConnectionFailure(generation, error);
-    }
+    await startHA(generation);
   }, delay);
   /** @type {any} */ (runtime.reconnectTimer).unref?.();
 }
@@ -126,13 +140,11 @@ function handleConnectionFailure(generation, error) {
   queueReconnect(generation);
 }
 
-async function startHA(generation) {
+async function startHA(generation, { rethrow = false } = {}) {
   runtime.haStates.clear();
-  const previous = runtime.ha;
+  closeHA('Home Assistant connection was replaced before the command was confirmed.');
   const client = new HAConnection();
   runtime.ha = client;
-  failAllPending(runtime, 'Home Assistant connection was replaced before the command was confirmed.');
-  previous?.close();
   setConnectionStatus('connecting', 'Connecting to Home Assistant…');
   let established = false;
   let info;
@@ -150,11 +162,14 @@ async function startHA(generation) {
   } catch (error) {
     client.close();
     if (runtime.ha === client) runtime.ha = null;
-    throw error;
+    handleConnectionFailure(generation, error);
+    if (rethrow) throw error;
+    return null;
   }
   if (generation !== runtime.haGeneration || runtime.ha !== client) {
     client.close();
-    throw new WebOSError('Connection was cancelled.', 'CONNECTION_CANCELLED');
+    if (rethrow) throw new WebOSError('Connection was cancelled.', 'CONNECTION_CANCELLED');
+    return null;
   }
   established = true;
   runtime.haAddress = info.url;
@@ -167,40 +182,30 @@ async function startHA(generation) {
 async function connectHA(body) {
   if (!body || typeof body.url !== 'string' || typeof body.token !== 'string')
     throw new WebOSError('Enter the server address and access token.', 'INVALID_CREDENTIALS');
-  const generation = ++runtime.haGeneration;
-  cancelReconnect();
-  failAllPending(runtime, 'Home Assistant connection was replaced before the command was confirmed.');
-  runtime.ha?.close(); runtime.ha = null;
+  const generation = teardownHA('Home Assistant connection was replaced before the command was confirmed.');
   runtime.haCredentials = { url: body.url, token: body.token };
   if (!runtime.foreground) {
     setConnectionStatus('paused', 'House Control is in the background. Home Assistant will reconnect when it is visible.');
     return { connected: false, pending: true, url: '' };
   }
-  try {
-    return await startHA(generation);
-  } catch (error) {
-    if (generation === runtime.haGeneration) handleConnectionFailure(generation, error);
-    throw error;
-  }
+  return startHA(generation, { rethrow: true });
 }
 
 function disconnectHA() {
-  ++runtime.haGeneration;
-  cancelReconnect();
   runtime.haCredentials = null;
-  failAllPending(runtime, 'Home Assistant disconnected before the command was confirmed.');
-  runtime.ha?.close(); runtime.ha = null; runtime.haAddress = '';
+  teardownHA('Home Assistant disconnected before the command was confirmed.', { clearAddress: true });
   if (runtime.home) setConnectionStatus('disconnected', 'Home Assistant is not connected');
   stateCache.flush();
   return statusHA();
 }
 
 function statusHA() {
+  const state = runtime.home?.connection?.state || 'disconnected';
   return {
     connected: !!runtime.ha?.connected,
-    reconnecting: runtime.foreground && !!runtime.haCredentials && !runtime.ha?.connected && runtime.home?.connection?.state === 'offline',
+    reconnecting: isReconnecting(state),
     foreground: runtime.foreground,
-    state: runtime.home?.connection?.state || 'disconnected',
+    state,
     stale: !!runtime.home?.connection?.stale,
     url: runtime.haAddress,
     lastError: runtime.home?.connection?.error || null,
@@ -216,10 +221,7 @@ async function setForeground(visible) {
   }
   runtime.foreground = nextForeground;
   if (!runtime.foreground) {
-    ++runtime.haGeneration;
-    cancelReconnect();
-    failAllPending(runtime, 'House Control closed before Home Assistant confirmed the command.');
-    runtime.ha?.close(); runtime.ha = null; runtime.haAddress = '';
+    teardownHA('House Control closed before Home Assistant confirmed the command.', { clearAddress: true });
     setConnectionStatus('paused', 'House Control is in the background. Home Assistant is disconnected.');
     stateCache.flush();
     return statusHA();
@@ -227,24 +229,29 @@ async function setForeground(visible) {
   const generation = ++runtime.haGeneration;
   if (runtime.haCredentials) {
     runtime.reconnectAttempt = 0;
-    setConnectionStatus('connecting', 'Reconnecting to Home Assistant…');
-    try { await startHA(generation); }
-    catch (error) {
-      if (generation === runtime.haGeneration) handleConnectionFailure(generation, error);
-      throw error;
-    }
+    await startHA(generation, { rethrow: true });
   } else setConnectionStatus(runtime.home?.mode === 'demo' ? 'demo' : 'disconnected', runtime.home?.mode === 'demo' ? 'Demo · no real devices' : 'Home Assistant is not connected');
   return statusHA();
 }
 
+/**
+ * @template T
+ * @param {() => T} fn
+ * @returns {T}
+ */
+function withValidPlan(fn) {
+  try { return fn(); }
+  catch (error) { throw new WebOSError(error.message, 'PLAN_INVALID'); }
+}
+
+function rawPlan(body) {
+  return body?.plan ?? body;
+}
+
 async function importPlan(raw, confirmed) {
-  let preview;
-  try { preview = planPreview(runtime, raw); }
-  catch (error) { throw new WebOSError(error.message, 'PLAN_INVALID'); }
+  const preview = withValidPlan(() => planPreview(runtime, raw));
   if (!confirmed) throw new WebOSError('Confirm replacing the current floor plan.', 'PLAN_CONFIRMATION_REQUIRED', preview);
-  let next;
-  try { next = makeHome(runtime, raw, { mode: 'standalone', previous: runtime.home, previousConfig: runtime.config }); }
-  catch (error) { throw new WebOSError(error.message, 'PLAN_INVALID'); }
+  const next = withValidPlan(() => makeHome(runtime, raw, { mode: 'standalone', previous: runtime.home, previousConfig: runtime.config }));
   try { storage()?.setItem(PLAN_KEY, JSON.stringify(raw)); }
   catch { throw new WebOSError('The new floor plan could not be saved. The current plan was not changed.', 'PLAN_STORAGE_FAILED'); }
   failAllPending(runtime, 'Floor plan was replaced.');
@@ -291,16 +298,8 @@ export async function webosAPI(path, body) {
   if (path === '/api/webos/visibility') return setForeground(body?.visible);
   if (path === '/api/webos/operation') return runtime.home.operation ? structuredClone(runtime.home.operation) : null;
   if (path === '/api/webos/operations') return [...runtime.operations.values()].map(operation => structuredClone(operation));
-  if (path === '/api/webos/plan/preview') {
-    const raw = body?.plan ?? body;
-    try { return planPreview(runtime, raw); }
-    catch (error) { throw new WebOSError(error.message, 'PLAN_INVALID'); }
-  }
-  if (path === '/api/import') {
-    const raw = body?.plan ?? body;
-    const confirmed = body?.confirm === true;
-    return importPlan(raw, confirmed);
-  }
+  if (path === '/api/webos/plan/preview') return withValidPlan(() => planPreview(runtime, rawPlan(body)));
+  if (path === '/api/import') return importPlan(rawPlan(body), body?.confirm === true);
   if (path === '/api/demo') {
     disconnectHA();
     stateCache.cancel();
