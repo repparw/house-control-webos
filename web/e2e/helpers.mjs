@@ -20,7 +20,10 @@ export const plan = {
       id: 'living-light', name: 'Living lamp', room: 'living', type: 'ceiling', pos: [2.5, 2.5],
       link: { service: 'homeassistant', id: 'light.pieza' },
     },
-    { id: 'spare-light', name: 'Spare lamp', room: 'living', type: 'ceiling', pos: [3.5, 2.5] },
+    {
+      id: 'spare-light', name: 'Spare lamp', room: 'living', type: 'ceiling', pos: [3.5, 2.5],
+      link: { service: 'homeassistant', id: 'light.spare' },
+    },
   ],
 };
 
@@ -41,11 +44,18 @@ export async function gotoApp(page) {
 export async function startMockHA() {
   const mock = new MockHomeAssistant({
     token: FIXTURE_TOKEN,
-    entities: [{
-      entity_id: 'light.pieza', state: 'off',
-      attributes: { friendly_name: 'Pieza', supported_color_modes: ['rgb'] },
-      last_updated: new Date().toISOString(),
-    }],
+    entities: [
+      {
+        entity_id: 'light.pieza', state: 'off',
+        attributes: { friendly_name: 'Pieza', supported_color_modes: ['rgb'] },
+        last_updated: new Date().toISOString(),
+      },
+      {
+        entity_id: 'light.spare', state: 'off',
+        attributes: { friendly_name: 'Spare lamp', supported_color_modes: ['onoff'] },
+        last_updated: new Date().toISOString(),
+      },
+    ],
   });
   await mock.start();
   return mock;

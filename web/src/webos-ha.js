@@ -25,10 +25,6 @@ export function haURL(raw) {
   return url.origin;
 }
 
-export function isHAEntity(entityId) {
-  return ENTITY.test(entityId);
-}
-
 export function isHAControlEntity(entityId) {
   return CONTROL_ENTITY.test(entityId);
 }
@@ -48,6 +44,8 @@ export class HAConnection {
     /** @type {(state: any) => void} */
     this.onState = () => {};
     this.onDisconnect = () => {};
+    /** @type {((states: Map<string, any>) => void) | null} */
+    this.onSnapshot = null;
     this.subscriptionId = null;
     this.staged = null;
     this.stagedTimes = new Map();
@@ -56,13 +54,14 @@ export class HAConnection {
     this.requestTimeout = Number.isFinite(options.requestTimeout) ? options.requestTimeout : REQUEST_TIMEOUT;
   }
 
-  async connect(address, token, onState, onDisconnect = () => {}) {
+  async connect(address, token, onState, onDisconnect = () => {}, onSnapshot = null) {
     const url = haURL(address);
     if (typeof token !== 'string' || !/^[A-Za-z0-9._-]{20,2048}$/.test(token.trim()))
       throw new Error('Enter a Home Assistant long-lived access token.');
     this.close();
     this.onState = onState;
     this.onDisconnect = onDisconnect;
+    this.onSnapshot = typeof onSnapshot === 'function' ? onSnapshot : null;
     this.nextId = 0;
     this.connected = false;
     this.stateTimes.clear();
@@ -124,8 +123,8 @@ export class HAConnection {
       this.stagedTimes.clear();
       const subscription = this.request('subscribe_events', { event_type: 'state_changed' });
       this.subscriptionId = this.nextId;
-      await subscription;
-      await this.readSnapshot();
+      const [, states] = await Promise.all([subscription, this.request('get_states')]);
+      this.applySnapshot(states);
       this.connected = true;
       this.staged = null;
       this.stagedTimes.clear();
@@ -157,8 +156,7 @@ export class HAConnection {
     return true;
   }
 
-  async readSnapshot() {
-    const states = await this.request('get_states');
+  applySnapshot(states) {
     if (!Array.isArray(states)) throw new Error('Home Assistant returned an invalid state snapshot.');
     const latest = new Map(states.filter(s => s?.entity_id).map(s => [s.entity_id, s]));
     for (const [id, previous] of this.states) {
@@ -179,8 +177,9 @@ export class HAConnection {
       if (time !== null) this.stateTimes.set(id, time);
       else this.stateTimes.delete(id);
       this.states.set(id, state);
-      this.onState(state);
+      if (!this.onSnapshot) this.onState(state);
     }
+    if (this.onSnapshot) this.onSnapshot(latest);
     return states;
   }
 
@@ -191,7 +190,7 @@ export class HAConnection {
     this.staged = new Map();
     this.stagedTimes = new Map();
     try {
-      return await this.readSnapshot();
+      return this.applySnapshot(await this.request('get_states'));
     } finally {
       this.staged = previousStaged;
       this.stagedTimes = previousTimes;

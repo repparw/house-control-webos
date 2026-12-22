@@ -1,39 +1,53 @@
 import './style.css';
 import { createHACredentialStore } from './webos-credentials.js';
-import { createElement, House, Settings2, ChevronLeft, ChevronRight, Lightbulb, Power, Minus, Plus, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Info, HandHeart } from 'lucide';
-import { normalize } from '@house-control/visuals';
-import { createWorld } from './vendor/three/world.js';
+import { createElement, House, Settings2, SlidersHorizontal, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Lightbulb, Power, Minus, Plus, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Info, HandHeart } from 'lucide';
+import { normalize } from '@house-control/visuals/config';
 import { api } from './api.js';
 import { applyAppearance, getAppearanceMode, setAppearanceMode } from './webos-theme.js';
 import { attachLightRowInput } from './webos-light-modal.js';
 import { deviceStatus, el } from './webos-ui.js';
 import { createModalController } from './webos-modals.js';
-import { attachNavigation } from './webos-nav.js';
+import { attachNavigation, stepZoom } from './webos-nav.js';
+import { TV_RENDERER_OPTIONS } from './vendor/three/tv.js';
 
 const credentials = createHACredentialStore();
 const app = /** @type {HTMLElement} */ (document.querySelector('#app'));
 const $ = (s) => document.querySelector(s);
-const icons = { House, Settings2, Lightbulb, Power, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Minus, Plus, ChevronLeft, ChevronRight, Info, HandHeart };
-function icon(name, size = 24) { return createElement(icons[name] || House, { width: size, height: size, 'stroke-width': 1.65 }); }
+const icons = { House, Settings2, SlidersHorizontal, Lightbulb, Power, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Minus, Plus, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Info, HandHeart };
+function icon(name, size = 24) { return createElement(icons[name] || House, { width: size, height: size, 'stroke-width': 1.65, 'aria-hidden': 'true', focusable: 'false' }); }
 function button(label, name, action, cls = '') {
   const b = el('button', cls); b.type = 'button'; b.setAttribute('aria-label', label);
   if (name) b.append(icon(name)); if (label) b.append(el('span', '', label)); b.onclick = action; return b;
 }
 const modes = { cool: 'Cooling', heat: 'Heating', auto: 'Auto', dry: 'Dry', fan: 'Fan' };
-let config, bundle, world, resizeObserver, deviceKind = 'lights', room = 'all', online = false, busy = false, orbiting = false;
+let config, bundle, world = null, resizeObserver = null, deviceKind = 'lights', room = 'all', online = false, busy = false, orbiting = false;
+let worldMountId = 0, worldModulePromise = null, worldStatsTimer = null;
 let store = { state: { lights: {}, acs: {}, scene: null }, listeners: new Set(), on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); } };
 let lightNodes = new Map(), acNodes = new Map(), sceneNodes = new Map();
-let lightRowDetach = [];
+let lightRowDetach = [], cameraZoom = 1, zoomInButton = null, zoomOutButton = null;
 let toastTimer, reportedOperation;
 const appVersion = () => bundle?.appVersion || (typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '');
 // Small TV chips (2 GB, 4 cores) draw the 3D view at a lower internal resolution; the UI stays sharp.
 const RES = (navigator.deviceMemory || 4) <= 2 || (navigator.hardwareConcurrency || 8) <= 4 ? 0.62 : 1;
 function toast(message) { const n = $('#toast'); if (!n) return; n.textContent = message; n.classList.add('visible'); clearTimeout(toastTimer); toastTimer = setTimeout(() => n.classList.remove('visible'), 4500); }
+function sameValue(a, b) {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+}
 function emit() { for (const fn of store.listeners) fn({ type: 'bulk', remote: true }); }
 function apply(next) {
-  bundle = next; online = Boolean(next.controlReady);
-  const changed = JSON.stringify(store.state) !== JSON.stringify(next.state);
-  store.state = structuredClone(next.state); if (changed) emit(); update();
+  const stateChanged = !sameValue(store.state, next.state);
+  const uiChanged = stateChanged
+    || online !== Boolean(next.controlReady)
+    || !sameValue(bundle?.connection, next.connection)
+    || !sameValue(bundle?.operation, next.operation);
+  bundle = next; online = Boolean(next.controlReady); store.state = next.state;
+  if (stateChanged) emit();
+  if (uiChanged) update();
   const op = next.operation;
   if (op?.finishedAt && op.failed && op.id !== reportedOperation) {
     reportedOperation = op.id;
@@ -48,8 +62,29 @@ async function command(action) {
   finally { busy = false; app.classList.remove('pending'); }
 }
 function roomName(id) { return config.rooms.find(r => r.id === id)?.name || ''; }
+function setCameraZoom(next, applyToWorld = true) {
+  const [minZoom, maxZoom] = TV_RENDERER_OPTIONS.zoomRange;
+  const clamped = stepZoom(next, 0, TV_RENDERER_OPTIONS.zoomRange);
+  if (clamped !== cameraZoom) {
+    cameraZoom = clamped;
+    if (applyToWorld) world?.setZoom?.(cameraZoom);
+  }
+  if (zoomInButton) zoomInButton.disabled = cameraZoom <= minZoom;
+  if (zoomOutButton) zoomOutButton.disabled = cameraZoom >= maxZoom;
+}
+function resetCameraView() { setCameraZoom(1, false); world?.resetView?.(); }
+function setOrbiting(next) {
+  orbiting = Boolean(next);
+  const orbit = /** @type {HTMLButtonElement | null} */ ($('#orbit'));
+  const controls = /** @type {HTMLElement | null} */ ($('#camera-controls'));
+  const shouldRefocus = !orbiting && Boolean(controls?.contains(document.activeElement));
+  orbit?.classList.toggle('active', orbiting);
+  orbit?.setAttribute('aria-pressed', String(orbiting));
+  if (controls) controls.hidden = !orbiting;
+  if (shouldRefocus) orbit?.focus({ preventScroll: true });
+}
 function selectRoom(id) {
-  room = id; world?.focus(id === 'all' ? null : { kind: 'room', id });
+  room = id; world?.focus(id === 'all' ? null : { kind: 'room', id }); setCameraZoom(1, false);
   for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-room]'))) {
     const selected = b.dataset.room === id;
     b.classList.toggle('selected', selected);
@@ -73,33 +108,45 @@ function renderDevices() {
   $('#all-off').hidden = deviceKind !== 'lights';
   if (!lights.length && !acs.length) list.append(el('p', 'empty', 'No devices in this category. Try another room or import an updated floor plan.'));
   for (const d of acs) {
+    const unitName = store.state.acs[d.id]?.displayName || d.name;
     const card = el('section', 'climate-card');
     const top = el('div', 'climate-top');
-    const title = el('div', 'device-title'); const name = el('h3', '', d.name); title.append(el('span', 'device-room', roomName(d.room)), name);
-    const power = button('Air conditioner power', 'Power', () => command({ kind: 'acPower', id: d.id, on: !store.state.acs[d.id].on }), 'power icon-button');
+    const title = el('div', 'device-title'); const name = el('h3', '', unitName); title.append(el('span', 'device-room', roomName(d.room)), name);
+    const power = button(`${unitName} power`, 'Power', () => command({ kind: 'acPower', id: d.id, on: !store.state.acs[d.id].on }), 'power icon-button');
     top.append(title, power);
     const dial = el('div', 'climate-dial');
-    const minus = button('Lower temperature', 'Minus', () => { const n = store.state.acs[d.id].target; if (n > d.min) command({ kind: 'acTarget', id: d.id, target: n - 1 }); }, 'step icon-button');
+    const minus = button(`Lower ${unitName} temperature`, 'Minus', () => { const n = store.state.acs[d.id].target; if (n > d.min) command({ kind: 'acTarget', id: d.id, target: n - 1 }); }, 'step icon-button');
     const target = el('div', 'temperature');
-    const plus = button('Raise temperature', 'Plus', () => { const n = store.state.acs[d.id].target; if (n < d.max) command({ kind: 'acTarget', id: d.id, target: n + 1 }); }, 'step icon-button');
+    target.setAttribute('role', 'status');
+    target.setAttribute('aria-live', 'polite');
+    target.setAttribute('aria-atomic', 'true');
+    const plus = button(`Raise ${unitName} temperature`, 'Plus', () => { const n = store.state.acs[d.id].target; if (n < d.max) command({ kind: 'acTarget', id: d.id, target: n + 1 }); }, 'step icon-button');
     dial.append(minus, target, plus);
     const info = el('div', 'climate-info'); const mode = el('span'); const current = el('span'); info.append(mode, current);
-    card.append(top, dial, info); list.append(card); acNodes.set(d.id, { card, power, name, target, mode, current, minus, plus });
+    card.append(top, dial, info); list.append(card); acNodes.set(d.id, { card, power, name, target, targetText: '', mode, current, minus, plus });
   }
   for (const d of lights) {
+    const item = el('div', 'light-item');
     const b = el('button', 'light-row'); b.type = 'button';
     const lamp = el('span', 'light-icon'); lamp.append(icon('Lightbulb'));
     const title = el('span', 'light-title'); const name = el('strong', '', d.name); const detail = el('small'); title.append(name, detail);
     const toggle = el('span', 'toggle'); toggle.append(el('i'));
     b.append(lamp, title, toggle);
+    const adjust = el('button', 'light-adjust'); adjust.type = 'button';
+    adjust.setAttribute('aria-haspopup', 'dialog');
+    adjust.setAttribute('aria-label', `Adjust ${d.name}`);
+    adjust.append(icon('SlidersHorizontal'));
+    adjust.onclick = () => modals.openLightModal(d);
     lightRowDetach.push(attachLightRowInput(b, {
       onToggle: () => command({ kind: 'light', id: d.id, on: !store.state.lights[d.id].on }),
       onLongPress: () => modals.openLightModal(d),
+      isOrbiting: () => orbiting && !modals.modal,
     }));
     // On small TV chips the 3D lamp highlight would redraw the model on every move; keep focus instant there.
-    b.onfocus = () => { const u = world?.lights.get(d.id); if (u && RES === 1) { u.hoverGoal = 1; world.setRunning(true); } };
-    b.onblur = () => { const u = world?.lights.get(d.id); if (u && RES === 1) { u.hoverGoal = 0; world.setRunning(true); } };
-    list.append(b); lightNodes.set(d.id, { b, detail, name, lamp });
+    const hover = goal => () => { const u = world?.lights.get(d.id); if (u && RES === 1) { u.hoverGoal = goal; world.setRunning(true); } };
+    b.onfocus = adjust.onfocus = hover(1);
+    b.onblur = adjust.onblur = hover(0);
+    item.append(b, adjust); list.append(item); lightNodes.set(d.id, { b, adjust, detail, name, lamp });
   }
 }
 function update() {
@@ -130,18 +177,29 @@ function update() {
     const device = config.lights.find(d => d.id === id);
     const name = s.displayName || device.name;
     n.name.textContent = name;
-    n.b.setAttribute('aria-label', `${name}, ${s.on ? 'on' : 'off'}`);
     n.detail.textContent = (room === 'all' ? roomName(device.room) + ' · ' : '') + (s.on ? 'On' : 'Off');
     const status = deviceStatus(s);
     if (status) n.detail.textContent += ' · ' + status;
     n.b.disabled = !s.controlEnabled;
+    const c = s.capabilities;
+    n.adjust.hidden = !(c?.brightness || c?.temp || c?.color);
+    n.adjust.disabled = !s.controlEnabled;
+    n.adjust.setAttribute('aria-label', `Adjust ${name}`);
   }
   for (const [id, n] of acNodes) {
     const s = store.state.acs[id]; if (!s) continue;
     const d = config.acs.find(d => d.id === id);
-    n.name.textContent = s.displayName || d.name;
+    const unitName = s.displayName || d.name;
+    n.name.textContent = unitName;
+    n.power.setAttribute('aria-label', `${unitName} power`);
+    n.minus.setAttribute('aria-label', `Lower ${unitName} temperature`);
+    n.plus.setAttribute('aria-label', `Raise ${unitName} temperature`);
     n.card.classList.toggle('on', s.on); n.power.setAttribute('aria-pressed', String(s.on));
-    n.target.replaceChildren(document.createTextNode(s.target), el('span', '', '°'));
+    const targetText = `${s.target}°`;
+    if (n.targetText !== targetText) {
+      n.targetText = targetText;
+      n.target.replaceChildren(document.createTextNode(String(s.target)), el('span', '', '°'));
+    }
     n.mode.textContent = s.on ? modes[s.mode] || s.mode : 'Off';
     n.current.textContent = Number.isFinite(s.roomTemp) ? `${Math.round(s.roomTemp * 10) / 10}° in room` : 'No sensor';
     const status = deviceStatus(s);
@@ -153,8 +211,47 @@ function update() {
   modals.syncActiveLight(store.state.lights);
   $('#all-off').disabled = false;
 }
+function loadWorldModule() {
+  worldModulePromise ??= import('./vendor/three/world.js').catch(error => {
+    worldModulePromise = null;
+    throw error;
+  });
+  return worldModulePromise;
+}
+function disposeWorld() {
+  worldMountId += 1;
+  clearTimeout(worldStatsTimer);
+  worldStatsTimer = null;
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+  world?.dispose();
+  world = null;
+}
+async function mountWorld(canvas, stage, currentConfig) {
+  const mountId = ++worldMountId;
+  try {
+    const { createWorld } = await loadWorldModule();
+    if (mountId !== worldMountId || !canvas.isConnected) return;
+    const nextWorld = createWorld(canvas, currentConfig, store, { background: 'transparent', resolution: () => RES, onHover() {}, onPick(t) { if (!t) return; if (t.kind === 'room') selectRoom(t.id); if (t.kind === 'light') command({ kind: 'light', id: t.id, on: !store.state.lights[t.id].on }); if (t.kind === 'ac') { const d = config.acs.find(d => d.id === t.id); deviceKind = 'acs'; selectRoom(d.room); acNodes.get(t.id)?.power.focus(); } } });
+    if (mountId !== worldMountId || !canvas.isConnected) {
+      nextWorld.dispose();
+      return;
+    }
+    world = nextWorld;
+    if (room !== 'all') world.focus({ kind: 'room', id: room });
+    syncAppearance(true); world.setInsets(70, 30); world.setRunning(!document.hidden); world.intro();
+    clearTimeout(worldStatsTimer);
+    worldStatsTimer = setTimeout(() => console.info('TV_RENDER_STATS', JSON.stringify(world?.stats())), 6000);
+    resizeObserver?.disconnect(); resizeObserver = new ResizeObserver(() => world?.resize()); resizeObserver.observe(canvas);
+  } catch (error) {
+    if (mountId !== worldMountId || !stage.isConnected) return;
+    stage.append(el('div', 'render-error', '3D is unavailable on this device. You can still use the controls on the right.'));
+    console.error(error);
+  }
+}
 function sceneIcon(s) { return ({ sun: 'Sun', sofa: 'Sofa', film: 'Film', moon: 'Moon', door: 'DoorOpen' })[s.icon] || 'Sun'; }
 function render() {
+  disposeWorld();
   app.replaceChildren(); sceneNodes.clear();
   const header = el('header');
   const brand = el('div', 'brand'); const logo = el('span', 'logo'); logo.append(icon('House', 28));
@@ -174,10 +271,25 @@ function render() {
   const summary = el('p', 'summary'); summary.id = 'summary';
   const status = el('p'); status.id = 'status';
   caption.append(title, summary, status);
-  const canvas = el('canvas'); canvas.id = 'world'; canvas.setAttribute('aria-label', 'Interactive 3D home model');
-  const orbit = button('Explore in 3D', 'Rotate3d', () => { orbiting = !orbiting; orbit.classList.toggle('active', orbiting); toast(orbiting ? 'Arrow keys rotate the model · OK or Back to finish' : 'Remote navigation'); }, 'orbit-button'); orbit.id = 'orbit';
-  stage.append(canvas, caption, orbit);
-  const aside = el('aside', 'controls'); const heading = el('div', 'controls-heading'); const count = el('span'); count.id = 'device-count'; heading.append(el('h2', '', 'Devices'), count);
+  const canvas = el('canvas'); canvas.id = 'world'; canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'Interactive 3D home model');
+  const stageControls = el('div', 'stage-controls');
+  const orbit = button('Explore in 3D', 'Rotate3d', () => { setOrbiting(!orbiting); toast(orbiting ? 'Arrow keys rotate · +/- zoom · 0 reset · OK or Back to finish' : 'Remote navigation'); }, 'orbit-button'); orbit.id = 'orbit'; orbit.setAttribute('aria-pressed', 'false');
+  const cameraControls = el('div', 'camera-controls'); cameraControls.id = 'camera-controls'; cameraControls.setAttribute('role', 'toolbar'); cameraControls.setAttribute('aria-label', '3D camera controls'); cameraControls.hidden = true;
+  zoomInButton = button('Zoom in', 'Plus', () => setCameraZoom(cameraZoom - 0.1), 'camera-button icon-button');
+  zoomOutButton = button('Zoom out', 'Minus', () => setCameraZoom(cameraZoom + 0.1), 'camera-button icon-button');
+  cameraControls.append(
+    button('Rotate left', 'ChevronLeft', () => world?.orbit?.(-4, 0), 'camera-button icon-button'),
+    button('Rotate right', 'ChevronRight', () => world?.orbit?.(4, 0), 'camera-button icon-button'),
+    button('Tilt up', 'ChevronUp', () => world?.orbit?.(0, 3), 'camera-button icon-button'),
+    button('Tilt down', 'ChevronDown', () => world?.orbit?.(0, -3), 'camera-button icon-button'),
+    zoomInButton,
+    zoomOutButton,
+    button('Reset view', 'RefreshCw', () => resetCameraView(), 'camera-button icon-button'),
+  );
+  stageControls.append(orbit, cameraControls);
+  orbiting = false; setCameraZoom(1, false);
+  stage.append(canvas, caption, stageControls);
+  const aside = el('aside', 'controls'); aside.setAttribute('aria-labelledby', 'controls-heading'); const heading = el('div', 'controls-heading'); const controlsTitle = el('h2', '', 'Devices'); controlsTitle.id = 'controls-heading'; const count = el('span'); count.id = 'device-count'; heading.append(controlsTitle, count);
   const off = button('Lights off', 'Power', () => command({ kind: room === 'all' ? 'allLights' : 'room', ...(room === 'all' ? {} : { id: room }), on: false }), 'all-off'); off.id = 'all-off';
   const filters = el('div', 'device-filters');
   for (const [kind, label, name] of [['lights', 'Lighting', 'Lightbulb'], ['acs', 'Climate', 'Snowflake']]) {
@@ -185,7 +297,7 @@ function render() {
   }
   const list = el('div', 'device-list'); list.id = 'device-list'; aside.append(heading, filters, off, list);
   layout.append(stage, aside);
-  const scenes = el('section', 'scenes'); const sceneTitle = el('div', 'scene-heading'); sceneTitle.append(el('h2', '', 'Scenes'));
+  const scenes = el('section', 'scenes'); scenes.setAttribute('aria-labelledby', 'scenes-heading'); const sceneTitle = el('div', 'scene-heading'); const scenesHeading = el('h2', '', 'Scenes'); scenesHeading.id = 'scenes-heading'; sceneTitle.append(scenesHeading);
   const sceneList = el('div', 'scene-list');
   for (const s of config.scenes) { const b = button(s.name, sceneIcon(s), () => command({ kind: 'scene', id: s.id }), 'scene-button'); sceneList.append(b); sceneNodes.set(s.id, b); }
   if (!config.scenes.length) sceneList.append(el('p', 'empty', 'No scenes in this floor plan. Add scenes in your floor-plan JSON.'));
@@ -193,14 +305,9 @@ function render() {
   const toastNode = el('div', 'toast'); toastNode.id = 'toast'; toastNode.setAttribute('role', 'status');
   app.append(header, layout, scenes, toastNode);
   renderDevices(); update(); tickClock();
-  try {
-    world = createWorld(canvas, config, store, { background: 'transparent', resolution: () => RES, onHover() {}, onPick(t) { if (!t) return; if (t.kind === 'room') selectRoom(t.id); if (t.kind === 'light') command({ kind: 'light', id: t.id, on: !store.state.lights[t.id].on }); if (t.kind === 'ac') { const d = config.acs.find(d => d.id === t.id); deviceKind = 'acs'; selectRoom(d.room); acNodes.get(t.id)?.power.focus(); } } });
-    syncAppearance(true); world.setInsets(70, 30); world.setRunning(true); world.intro();
-    setTimeout(() => console.info('TV_RENDER_STATS', JSON.stringify(world?.stats())), 6000);
-    resizeObserver?.disconnect(); resizeObserver = new ResizeObserver(() => world?.resize()); resizeObserver.observe(canvas);
-  } catch (error) { stage.append(el('div', 'render-error', '3D is unavailable on this device. You can still use the controls on the right.')); console.error(error); }
   requestAnimationFrame(() => /** @type {HTMLElement | null} */ (tabs.querySelector('button'))?.focus({ preventScroll: true }));
   window.__houseTV = { get config() { return config; }, get state() { return store.state; }, get online() { return online; }, get world() { return world; }, command, selectRoom };
+  mountWorld(canvas, stage, config);
 }
 let appearanceMode = getAppearanceMode();
 function syncAppearance(instant = false) { applyAppearance({ mode: appearanceMode, world, instant }); }
@@ -209,18 +316,21 @@ matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => s
 document.addEventListener('visibilitychange', () => { world?.setRunning(!document.hidden); if (!document.hidden) syncAppearance(); });
 function tickClock() { if ($('#clock')) $('#clock').textContent = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); }
 setInterval(tickClock, 15000);
-async function rebootHome() { modals.closeModal(); world?.dispose(); config = null; room = 'all'; await boot(); }
+async function rebootHome() { modals.closeModal(); disposeWorld(); config = null; room = 'all'; await boot(); }
 const modals = createModalController({
-  credentials, icon, button, roomName, appVersion, command, toast, rebootHome,
+  app, credentials, icon, button, roomName, appVersion, command, toast, rebootHome,
   getLightState: id => store.state.lights[id], getAppearanceMode: () => appearanceMode,
   onAppearanceChange(nextMode) { appearanceMode = setAppearanceMode(nextMode); syncAppearance(); },
 });
 attachNavigation({
-  app, sceneNodes, selectRoom, closeModal: () => modals.closeModal(),
+  app, sceneNodes, selectRoom, closeModal: () => modals.closeModal(), handleBack: () => modals.handleBack(),
   get modal() { return modals.modal; }, get room() { return room; }, get deviceKind() { return deviceKind; },
-  get orbiting() { return orbiting; }, set orbiting(value) { orbiting = value; }, get world() { return world; },
+  get orbiting() { return orbiting; }, set orbiting(value) { setOrbiting(value); }, get world() { return world; },
+  zoomIn: () => setCameraZoom(cameraZoom - 0.1), zoomOut: () => setCameraZoom(cameraZoom + 0.1), resetView: resetCameraView,
 });
 function showSetup(error) {
+  disposeWorld();
+  zoomInButton = null; zoomOutButton = null;
   app.replaceChildren();
   const box = el('div', 'setup');
   box.append(icon('House', 58), el('h1', '', 'House Control for webOS'), el('p', '', 'Could not load your home. Retry or open Settings to import a floor plan and connect Home Assistant.'), el('p', 'setup-error', error.message), button('Try again', 'RefreshCw', () => location.reload(), 'primary'));
@@ -235,9 +345,12 @@ async function boot() {
   } catch (error) { console.warn('TV_BOOT', error.message); showSetup(error); }
 }
 window.addEventListener('weboshomechange', async () => { const next = await api('/api/home'); if (config && next.revision === bundle?.revision) apply(next); });
+const savedCredentials = credentials.load();
+savedCredentials.catch(() => {});
 boot().then(async () => {
+  if (!config) return;
   try {
-    const saved = await credentials.load();
-    if (saved) { await api('/api/webos/ha/connect', saved); apply(await api('/api/home')); }
+    const saved = await savedCredentials;
+    if (saved) await api('/api/webos/ha/connect', saved);
   } catch { toast('Could not restore the Home Assistant connection. Open Settings.'); }
 });

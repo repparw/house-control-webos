@@ -356,6 +356,8 @@ test('shouldIgnoreDeviceRepeat drops held OK/Space on device controls only', () 
   const doc = createDocument();
   const row = doc.createElement('button');
   row.className = 'light-row';
+  const adjust = doc.createElement('button');
+  adjust.className = 'light-adjust';
   const power = doc.createElement('button');
   power.className = 'power';
   const step = doc.createElement('button');
@@ -366,7 +368,7 @@ test('shouldIgnoreDeviceRepeat drops held OK/Space on device controls only', () 
   allOff.id = 'all-off';
   const plain = doc.createElement('div');
 
-  for (const [name, element] of [['.light-row', row], ['.power', power], ['.step', step], ['.scene-button', scene], ['#all-off', allOff]]) {
+  for (const [name, element] of [['.light-row', row], ['.light-adjust', adjust], ['.power', power], ['.step', step], ['.scene-button', scene], ['#all-off', allOff]]) {
     assert.equal(shouldIgnoreDeviceRepeat(keyEvent('keydown', { key: 'Enter', repeat: true, target: element })), true, `${name} Enter`);
     assert.equal(shouldIgnoreDeviceRepeat(keyEvent('keydown', { key: ' ', repeat: true, target: element })), true, `${name} Space`);
     assert.equal(shouldIgnoreDeviceRepeat(keyEvent('keydown', { keyCode: 13, repeat: true, target: element })), true, `${name} keyCode 13`);
@@ -430,6 +432,55 @@ test('holding OK past the long-press threshold opens controls and suppresses the
   harness.detach();
 });
 
+test('Enter/OK does not arm a hold or toggle on keyup while orbiting, and works normally once exited', () => {
+  const doc = createDocument();
+  const button = doc.createElement('button');
+  const timers = fakeTimers();
+  let orbiting = true;
+  let toggles = 0;
+  let longPresses = 0;
+  const detach = attachLightRowInput(button, {
+    onToggle: () => { toggles += 1; },
+    onLongPress: () => { longPresses += 1; },
+    isOrbiting: () => orbiting,
+    longPressMs: 100,
+    setTimer: timers.setTimer,
+    clearTimer: timers.clearTimer,
+  });
+
+  for (const down of [
+    keyEvent('keydown', { key: 'Enter', target: button }),
+    keyEvent('keydown', { key: 'Unidentified', keyCode: 13, target: button }),
+  ]) {
+    button.dispatchEvent(down);
+    assert.equal(down.defaultPrevented, false, 'lets navigation handle Enter/OK while orbiting');
+    assert.equal(timers.remaining, 0, 'does not arm hold timer while orbiting');
+    timers.fire();
+    button.dispatchEvent(keyEvent('keyup', { key: down.key, keyCode: down.keyCode }));
+    assert.equal(toggles, 0, 'does not toggle on keyup while orbiting');
+    assert.equal(longPresses, 0, 'does not long-press while orbiting');
+  }
+
+  // Once outside Explore, normal short press and long press work as usual.
+  orbiting = false;
+  const shortDown = keyEvent('keydown', { key: 'Enter', target: button });
+  button.dispatchEvent(shortDown);
+  assert.equal(shortDown.defaultPrevented, true);
+  assert.equal(timers.remaining, 1);
+  button.dispatchEvent(keyEvent('keyup', { key: 'Enter' }));
+  assert.equal(toggles, 1, 'short press toggles once outside Explore');
+  assert.equal(longPresses, 0);
+
+  const longDown = keyEvent('keydown', { key: 'Enter', target: button });
+  button.dispatchEvent(longDown);
+  assert.equal(longDown.defaultPrevented, true);
+  timers.fire();
+  assert.equal(longPresses, 1, 'long press opens controls outside Explore');
+  button.dispatchEvent(keyEvent('keyup', { key: 'Enter' }));
+  assert.equal(toggles, 1, 'release after long press does not toggle');
+  detach();
+});
+
 test('blur or Back before the long-press threshold cancels the hold without toggling', () => {
   for (const cancel of ['blur', 'escape']) {
     const doc = createDocument();
@@ -484,10 +535,13 @@ test('detach removes listeners and clears pending timers', () => {
   const doc = createDocument();
   const button = doc.createElement('button');
   const harness = attachHarness(button, 100);
+  const countListeners = () => [...button.listeners.values()].reduce((sum, list) => sum + list.length, 0);
 
+  assert.equal(countListeners(), 8);
   button.dispatchEvent(keyEvent('keydown', { key: 'Enter', target: button }));
   harness.detach();
   assert.equal(harness.timers.remaining, 0);
+  assert.equal(countListeners(), 0);
 
   button.dispatchEvent(keyEvent('keyup', { key: 'Enter' }));
   button.dispatchEvent({ type: 'click' });
@@ -556,7 +610,7 @@ test('power, brightness, temperature and color controls emit exact action payloa
   };
   const ui = buildPanel(state);
 
-  ui.panel.querySelector('[aria-label="Toggle power"]').dispatchEvent({ type: 'click' });
+  ui.panel.querySelector('.light-power').dispatchEvent({ type: 'click' });
   assert.deepEqual(ui.actions.at(-1), { kind: 'light', id: 'light.demo', on: false });
 
   const brightnessSteps = ui.panel.querySelectorAll('.light-brightness .step');
@@ -623,8 +677,10 @@ test('sync refreshes identity, readouts, active presets and disabled controls', 
 
   assert.equal(ui.panel.querySelector('h2').textContent, 'Pieza');
   assert.match(ui.panel.querySelector('.light-modal-subtitle').textContent, /Studio · On/);
-  assert.equal(ui.panel.querySelector('[aria-label="Toggle power"]').getAttribute('aria-pressed'), 'true');
-  assert.equal(ui.panel.querySelector('[aria-label="Toggle power"]').textContent, 'On');
+  const power = ui.panel.querySelector('.light-power');
+  assert.equal(power.getAttribute('aria-pressed'), 'true');
+  assert.equal(power.getAttribute('aria-label'), 'On, toggle power');
+  assert.equal(power.textContent, 'On');
   assert.equal(ui.panel.querySelector('.light-brightness .light-readout').textContent, '50%');
   assert.equal(ui.panel.querySelector('.light-temp .light-readout').textContent, '4000K');
 
@@ -640,8 +696,9 @@ test('sync refreshes identity, readouts, active presets and disabled controls', 
 
   assert.equal(ui.panel.querySelector('h2').textContent, 'Bed lamp');
   assert.match(ui.panel.querySelector('.light-modal-subtitle').textContent, /Studio · Off · Unavailable/);
-  assert.equal(ui.panel.querySelector('[aria-label="Toggle power"]').getAttribute('aria-pressed'), 'false');
-  assert.equal(ui.panel.querySelector('[aria-label="Toggle power"]').textContent, 'Off');
+  assert.equal(power.getAttribute('aria-pressed'), 'false');
+  assert.equal(power.getAttribute('aria-label'), 'Off, toggle power');
+  assert.equal(power.textContent, 'Off');
   assert.equal(ui.panel.querySelector('.light-brightness .light-readout').textContent, '25%');
   assert.equal(ui.panel.querySelector('.light-temp .light-readout').textContent, '2700K');
 
@@ -671,8 +728,37 @@ test('sync accepts an explicit state and the Back button closes the modal', () =
 
   ui.sync({ displayName: 'Lamp', on: true, controlEnabled: true });
   assert.equal(ui.panel.querySelector('h2').textContent, 'Lamp');
-  assert.equal(ui.panel.querySelector('[aria-label="Toggle power"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(ui.panel.querySelector('.light-power').getAttribute('aria-pressed'), 'true');
 
   ui.panel.querySelector('[aria-label="Back"]').dispatchEvent({ type: 'click' });
   assert.equal(ui.closed, 1);
+});
+
+test('light readouts expose polite status semantics and skip unchanged DOM writes', () => {
+  const state = {
+    on: true, brightness: 0.6, temp: 3500, controlEnabled: true,
+    capabilities: { brightness: true, temp: true, color: false, minTemp: 2500, maxTemp: 4500 },
+  };
+  const ui = buildPanel(state);
+  const readouts = ui.panel.querySelectorAll('.light-readout');
+  assert.equal(readouts.length, 2);
+
+  let writes = 0;
+  const desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(readouts[0]), 'textContent');
+  for (const el of readouts) {
+    assert.deepEqual([el.getAttribute('role'), el.getAttribute('aria-live'), el.getAttribute('aria-atomic')], ['status', 'polite', 'true']);
+    Object.defineProperty(el, 'textContent', {
+      get() { return desc.get.call(this); },
+      set(v) { writes += 1; desc.set.call(this, v); },
+    });
+  }
+
+  ui.sync();
+  assert.equal(writes, 0);
+  state.brightness = 0.8;
+  state.temp = 4000;
+  ui.sync();
+  assert.equal(writes, 2);
+  ui.sync();
+  assert.equal(writes, 2);
 });

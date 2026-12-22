@@ -13,58 +13,19 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { constants, existsSync, readdirSync } from 'node:fs';
-import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import { homedir, tmpdir } from 'node:os';
-import { delimiter, extname, join } from 'node:path';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { findChromium as findE2eChromium } from '../e2e/chromium.mjs';
+import { createDistServer, verifyDist } from '../e2e/dist-server.mjs';
 
 const dist = new URL('../dist/', import.meta.url);
-const html = await readFile(new URL('index.html', dist), 'utf8');
-assert.match(html, /src="\.\/webostv\/webOSTV.js"/, 'Run pnpm run build:webos first');
-for (const file of ['LICENSE', 'UPSTREAM-LICENSE', 'webostv/webOSTV.js', 'webostv/LICENSE-2.0.txt']) await readFile(new URL(file, dist));
+await verifyDist(dist);
 const { version } = JSON.parse(await readFile(new URL('appinfo.json', dist), 'utf8'));
 
-async function executable(path) {
-  return access(path, constants.X_OK).then(() => true, () => false);
-}
-
-function compareVersions(a, b) {
-  const pa = a.split('.').map(Number);
-  const pb = b.split('.').map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
-  }
-  return 0;
-}
-
 export async function findChromium(env = process.env) {
-  if (env.CHROMIUM) return { command: env.CHROMIUM, env };
-  const home = env.HOME || homedir();
-  const shells = join(home, '.t3', 'tools', 'chrome-headless-shell');
-  if (existsSync(shells)) {
-    const candidates = [];
-    for (const entry of readdirSync(shells, { recursive: true, withFileTypes: true })) {
-      const path = join(entry.parentPath, entry.name);
-      const version = /(?:^|[\\/])(\d+(?:\.\d+){1,3})(?:[\\/]|$)/.exec(path.slice(shells.length))?.[1];
-      if (entry.name === 'chrome-headless-shell' && !entry.isDirectory() && version && await executable(path)) {
-        candidates.push({ path, version });
-      }
-    }
-    candidates.sort((a, b) => compareVersions(b.version, a.version));
-    if (candidates.length) {
-      const libs = join(home, '.t3', 'chrome-libs');
-      const libraryPath = existsSync(libs) ? [libs, env.LD_LIBRARY_PATH].filter(Boolean).join(delimiter) : env.LD_LIBRARY_PATH;
-      return { command: candidates[0].path, env: { ...env, ...(libraryPath ? { LD_LIBRARY_PATH: libraryPath } : {}) } };
-    }
-  }
-  for (const name of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']) {
-    for (const dir of (env.PATH || '').split(delimiter).filter(Boolean)) {
-      if (await executable(join(dir, name))) return { command: join(dir, name), env };
-    }
-  }
-  throw new Error('No Chromium found. Fix: set CHROMIUM=/path/to/chromium, or install chromium or google-chrome on PATH.');
+  return findE2eChromium(env, ['CHROMIUM']);
 }
 
 const plan = {
@@ -81,25 +42,12 @@ const plan = {
   ],
 };
 
-const contentTypes = {
-  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
-  '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png',
-};
-const server = createServer(async (request, response) => {
-  const path = request.url === '/' ? 'index.html' : request.url.slice(1);
-  if (!/^[\w-]+(?:\/[\w-]+)*\.[\w]+$/.test(path)) {
-    response.writeHead(404).end();
-    return;
-  }
-  try {
-    const body = await readFile(new URL(path, dist));
-    response.writeHead(200, {
-      'Content-Type': contentTypes[extname(path)] ?? 'application/octet-stream',
-      'Content-Security-Policy': "connect-src 'self'; default-src 'self' 'unsafe-inline' data:",
-    }).end(body);
-  } catch {
-    response.writeHead(404).end();
-  }
+const requestedJs = new Set();
+const server = createDistServer(dist, {
+  csp: "connect-src 'self'; default-src 'self' 'unsafe-inline' data:",
+  onServe(path) {
+    if (path.endsWith('.js')) requestedJs.add(path);
+  },
 });
 
 async function until(label, condition) {
@@ -208,7 +156,7 @@ async function exercise({ send, events }, url, fixture) {
   );
   const focusIs = name => evaluate(
     `(document.activeElement.matches('button') &&
-      (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent.trim())) === ${JSON.stringify(name)}`,
+      (document.activeElement.getAttribute('aria-label') || document.activeElement.innerText.replace(/\\s+/g, ' ').trim())) === ${JSON.stringify(name)}`,
   );
   async function move(key, code, name) {
     await press(key, code);
@@ -299,10 +247,13 @@ async function exercise({ send, events }, url, fixture) {
       state.background === 'rgb(0, 0, 0)' && state.stored === 'oled';
   });
 
+  const jsBeforeAbout = requestedJs.size;
   await evaluate(`[...document.querySelectorAll('.sync-panel button')].find(button => button.textContent.trim() === 'About')?.click()`);
-  await until('packaged version in About', () => evaluate(
-    `document.querySelector('.info-panel .sync-description')?.textContent.includes(${JSON.stringify(`Version ${version} · `)})`,
-  ));
+  await until('packaged version and lazy QR canvas in About', async () =>
+    requestedJs.size > jsBeforeAbout && await evaluate(
+      `document.querySelector('.info-panel .sync-description')?.textContent.includes(${JSON.stringify(`Version ${version} · `)}) &&
+        (document.querySelector('.info-panel canvas.info-qr')?.width || 0) > 0`,
+    ));
   await evaluate('document.querySelector(\'.info-panel .back-button\').click()');
   await until('settings reopened after About', () => evaluate(
     `document.querySelector(${JSON.stringify(fileInput)})?.checkVisibility()`,
@@ -361,24 +312,27 @@ async function exercise({ send, events }, url, fixture) {
   await move('ArrowRight', 39, 'Ground room');
   await move('ArrowRight', 39, 'Upper room');
   await selectRoom('Upper room');
-  assert.equal(await evaluate('document.querySelectorAll("#device-list button").length'), 1);
+  assert.equal(await evaluate('document.querySelectorAll("#device-list .light-row").length'), 1);
+  assert.equal(await evaluate('document.querySelectorAll("#device-list .light-adjust:not([hidden])").length'), 1);
   await move('ArrowDown', 40, 'Lighting');
   await move('ArrowDown', 40, 'Lights off');
-  await move('ArrowDown', 40, 'Upper lamp, on');
+  await move('ArrowDown', 40, 'Upper lamp On');
   const lit = await settledFrame('lit upper room');
   // Held OK repeats must toggle once, not once per repeat.
   await keyDown('Enter', 13);
   for (let repeat = 0; repeat < 5; repeat++) await keyDown('Enter', 13, true);
   await keyUp('Enter', 13);
   await until('upper lamp off once after held OK repeats', () => evaluate(
-    `document.activeElement.matches('button[aria-label="Upper lamp, off"][aria-pressed="false"]') &&
+    `document.activeElement.matches('button.light-row:not([aria-label])[aria-pressed="false"]') &&
+      document.activeElement.innerText.replace(/\\s+/g, ' ').trim() === 'Upper lamp Off' &&
       window.__houseTV.state.lights['upper-light'].on === false`,
   ));
   const unlit = await settledFrame('unlit upper room');
   assert.ok(pixelDifference(lit, unlit) > 1, 'Turning off the upper lamp should visibly change its model');
   await press('Enter', 13);
   await until('upper lamp back on', () => evaluate(
-    'document.activeElement.matches(\'button[aria-label="Upper lamp, on"][aria-pressed="true"]\')',
+    `document.activeElement.matches('button.light-row:not([aria-label])[aria-pressed="true"]') &&
+      document.activeElement.innerText.replace(/\\s+/g, ' ').trim() === 'Upper lamp On'`,
   ));
 
   // A longer hold opens the compact light controls without toggling the lamp.
@@ -411,8 +365,22 @@ async function exercise({ send, events }, url, fixture) {
   await press('BrowserBack', 461);
   await until('light modal closes and restores row focus', () => evaluate(
     `!document.querySelector('.light-modal') &&
-      document.activeElement.matches('button[aria-label="Upper lamp, on"]')`,
+      document.activeElement.matches('button.light-row:not([aria-label])') &&
+      document.activeElement.innerText.replace(/\\s+/g, ' ').trim() === 'Upper lamp On'`,
   ));
+
+  // ArrowRight focuses the Adjust button; single Enter opens the modal and Back returns focus there.
+  await move('ArrowRight', 39, 'Adjust Upper lamp');
+  await press('Enter', 13);
+  await until('light modal opens on single Enter from Adjust button', () => evaluate(
+    `document.querySelector('.light-modal')?.checkVisibility() === true`,
+  ));
+  await press('BrowserBack', 461);
+  await until('light modal closes and restores Adjust button focus', () => evaluate(
+    `!document.querySelector('.light-modal') &&
+      document.activeElement.matches('button.light-adjust[aria-label="Adjust Upper lamp"]')`,
+  ));
+  await move('ArrowLeft', 37, 'Upper lamp On');
 
   // Back clears room focus while keeping the displayed floor. Compare identical
   // overview UI before and after changing floors to avoid mistaking a camera
@@ -423,7 +391,8 @@ async function exercise({ send, events }, url, fixture) {
   await move('ArrowRight', 39, 'Ground room');
   await selectRoom('Ground room');
   await until('ground lamp still on', () => evaluate(
-    'document.querySelector(\'button[aria-label="Ground lamp, on"][aria-pressed="true"]\')?.checkVisibility()',
+    `[...document.querySelectorAll('button.light-row:not([aria-label])[aria-pressed="true"]')]
+      .some(button => button.innerText.replace(/\\s+/g, ' ').trim() === 'Ground lamp On' && button.checkVisibility())`,
   ));
   await backToWholeHome();
   const restored = await settledFrame('restored ground-floor overview');
