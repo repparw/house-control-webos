@@ -71,6 +71,13 @@ button:focus-visible svg{color:var(--ink)!important}
 :root[data-theme=day]{--text:#1d1d1f;--text-2:rgba(29,29,31,.76);--text-3:rgba(29,29,31,.65);--glass:rgba(255,255,255,.56);--glass-2:rgba(255,255,255,.92);--line:rgba(0,0,0,.06);--panel:rgba(255,255,255,.4);--well:rgba(0,0,0,.05);--solid:#f5f5f7;--fbg:#1d1d1f;--fink:#fff;--ring:rgba(0,0,0,.14);--warm:#b8690a;--warm-bg:rgba(255,190,90,.24);--amber:#c27a12;--canvas:#e9eaed;
   --backdrop:linear-gradient(90deg,rgba(246,246,248,.66),rgba(246,246,248,.12) 55%,rgba(246,246,248,.34)),url(/silk-day.jpg) center/cover no-repeat,#e9eaed;--scrim:rgba(236,236,240,.8);color-scheme:light}
 :root{color:var(--text);background:var(--backdrop);background-color:var(--canvas);font-size:100%}
+/* 10-foot TV scaling gated on LG webOS runtime (set pre-paint in index.html) and sized by CSS viewport */
+@media (min-aspect-ratio: 1/1) and (min-width: 80rem){
+  :root[data-webos]{font-size:125%}
+}
+@media (min-aspect-ratio: 1/1) and (min-width: 100rem){
+  :root[data-webos]{font-size:150%}
+}
 body{background:var(--backdrop);background-color:var(--canvas);color:var(--text);overflow:auto}
 /* Explicit canvases: OLED Dark is true black, Light keeps the crisp silver canvas. */
 :root[data-theme=oled],:root[data-theme=night]{background-color:#000}
@@ -123,61 +130,66 @@ button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fi
 .render-error{background:var(--solid);border-color:var(--line)}
 .setup-error,.setup .setup-error{color:var(--amber)}
 .boot{color:var(--text-2)}
-/* TV and other landscape screens */
-@media (min-aspect-ratio: 1/1) and (min-width: 768px){
-  :root{font-size:100%}
+/* Shared component rem typography (kept outside width breakpoints so zoom scales linearly) */
+.brand strong{font-size:1.1rem;font-weight:600;letter-spacing:-.02em}
+.room-tab{font-size:.95rem;font-weight:500}
+#clock{font-size:1.25rem;font-weight:500}
+.sync-button{font-size:.85rem}
+.stage-caption h1{font-size:2.7rem;font-weight:600;letter-spacing:-.045em;line-height:1.05}
+.summary{font-size:1rem}
+.orbit-button{font-size:.85rem}
+.controls h2{font-size:1.2rem}.controls-heading>span{font-size:.75rem}
+.device-filter{font-size:.88rem}
+.all-off{font-size:.88rem}
+.light-title strong{font-size:.98rem;font-weight:560}.light-title small{font-size:.76rem}
+.device-title h3{font-size:1rem}.device-room{font-size:.72rem}.climate-info{font-size:.75rem}
+.temperature{font-size:3.4rem}
+.scenes h2{font-size:1.15rem}
+.scene-button{font-size:.98rem;font-weight:560}
+.toast{font-size:.95rem}
+.sync-panel h2{font-size:2.1rem}.sync-description{font-size:.95rem}
+.primary,.secondary{font-size:.92rem}
+.standalone-content>.secondary{font-size:.85rem}
+.standalone-content .sync-description{font-size:.95rem}.sync-state{font-size:.82rem}.sync-note,.standalone-content>.sync-note,.sync-content .sync-note{font-size:.78rem}
+.sync-content h3,.standalone-content h3{font-size:1.1rem}.sync-content p{font-size:.88rem}.back-button{font-size:.85rem}
+.login-form label{font-size:.85rem}.login-form input{font-size:.95rem}
+.about-links li,.about-link{font-size:.9rem}.donation h3{font-size:1.05rem}.donation-network{font-size:.72rem}.donation-address{font-size:.68rem}
+/* TV and other landscape screens (layout geometry and spacing only) */
+@media (min-aspect-ratio: 1/1) and (min-width: 56rem) and (min-height: 30rem){
   #app{grid-template-rows:4.8rem minmax(0,1fr) 6.2rem;padding:0 2.6rem}
   header{display:flex;align-items:center;gap:1.4rem;min-width:0}
   .brand{flex:none;gap:.8rem}.logo{width:2.6rem;height:2.6rem;border-radius:.85rem}.logo svg{width:1.45rem;height:1.45rem}
-  .brand strong{font-size:1.1rem;font-weight:600;letter-spacing:-.02em}
   .rooms{flex:0 1 auto;min-width:0;margin:0 auto;padding:.25rem;gap:.15rem;border-radius:2rem;overflow-x:auto}
-  .room-tab{height:2.4rem;padding:0 1.05rem;border-radius:1.2rem;font-size:.95rem;font-weight:500}
+  .room-tab{height:2.4rem;padding:0 1.05rem;border-radius:1.2rem}
   .connection{flex:none;gap:1.1rem}
-  #clock{font-size:1.25rem;font-weight:500}
-  .sync-button{font-size:.85rem;padding:.65rem 1rem;border-radius:1.4rem}.sync-button svg{width:1.1rem;height:1.1rem}
+  .sync-button{padding:.65rem 1rem;border-radius:1.4rem}.sync-button svg{width:1.1rem;height:1.1rem}
   .layout{grid-template-columns:minmax(0,1fr) 23.5rem;gap:1.8rem;padding-top:.2rem}
   .stage{border-radius:0;overflow:visible}
   .stage-caption{top:.5rem;left:.1rem}
-  .stage-caption h1{font-size:2.7rem;font-weight:600;letter-spacing:-.045em;line-height:1.05}
-  .summary{font-size:1rem}
-  .orbit-button{left:.1rem;right:auto;bottom:.6rem;font-size:.85rem;padding:.7rem 1.05rem;border-radius:1.5rem;gap:.55rem}.orbit-button svg{width:1.15rem;height:1.15rem}
+  .orbit-button{left:.1rem;right:auto;bottom:.6rem;padding:.7rem 1.05rem;border-radius:1.5rem;gap:.55rem}.orbit-button svg{width:1.15rem;height:1.15rem}
   .controls{border-radius:1.6rem;padding:1.1rem 1.1rem 0;margin-bottom:.4rem}
-  .controls-heading{padding:.1rem .1rem .8rem}.controls h2{font-size:1.2rem}.controls-heading>span{font-size:.75rem;padding:.2rem .5rem;border-radius:.5rem}
-  .device-filters{border-radius:1.2rem;padding:.25rem;margin-bottom:.7rem}.device-filter{font-size:.88rem;padding:.6rem .4rem;border-radius:.95rem}.device-filter svg{width:1.1rem;height:1.1rem}
-  .all-off{font-size:.88rem;padding:.7rem;border-radius:1.1rem;margin-bottom:.4rem}
+  .controls-heading{padding:.1rem .1rem .8rem}.controls-heading>span{padding:.2rem .5rem;border-radius:.5rem}
+  .device-filters{border-radius:1.2rem;padding:.25rem;margin-bottom:.7rem}.device-filter{padding:.6rem .4rem;border-radius:.95rem}.device-filter svg{width:1.1rem;height:1.1rem}
+  .all-off{padding:.7rem;border-radius:1.1rem;margin-bottom:.4rem}
   .device-list{padding:.6rem .8rem 1.2rem;margin:0 -.8rem}
   .light-row{gap:.8rem;padding:.7rem .7rem;border-radius:1.15rem;margin:0 0 .5rem}
   .light-icon{width:2.5rem;height:2.5rem;border-radius:.85rem}.light-icon svg{width:1.3rem;height:1.3rem}
-  .light-title{gap:.28rem}.light-title strong{font-size:.98rem;font-weight:560}.light-title small{font-size:.76rem}
+  .light-title{gap:.28rem}
   .toggle{width:2.75rem;height:1.6rem;padding:.2rem}.toggle i{width:1.2rem;height:1.2rem}.on .toggle i{transform:translateX(1.15rem)}
-  .climate-card{border-radius:1.2rem;padding:1.1rem}.device-title h3{font-size:1rem}.device-room{font-size:.72rem}.climate-info{font-size:.75rem}
-  .icon-button{width:2.6rem;height:2.6rem}.temperature{font-size:3.4rem}
-  .scenes{gap:1.6rem;padding:.2rem 0 .4rem}.scene-heading{width:auto}.scenes h2{font-size:1.15rem}
+  .climate-card{border-radius:1.2rem;padding:1.1rem}
+  .icon-button{width:2.6rem;height:2.6rem}
+  .scenes{gap:1.6rem;padding:.2rem 0 .4rem}.scene-heading{width:auto}
   .scene-list{gap:.8rem;padding:.9rem;margin:-.9rem -.6rem}
-  .scene-button{flex-direction:row;gap:.6rem;height:3.5rem;min-width:0;padding:0 1.5rem 0 1.25rem;border-radius:1.75rem;font-size:.98rem;font-weight:560}
+  .scene-button{flex-direction:row;gap:.6rem;height:3.5rem;min-width:0;padding:0 1.5rem 0 1.25rem;border-radius:1.75rem}
   .scene-button svg{width:1.35rem;height:1.35rem}
   button:focus-visible{transform:scale(1.06)}.light-row:focus-visible{transform:scale(1.035)}.room-tab:focus-visible{transform:scale(1.06)}
-  .toast{font-size:.95rem;padding:1rem 1.6rem;border-radius:1.4rem;bottom:2.4rem}
-  .sync-panel{width:52rem;border-radius:1.8rem}.sync-panel h2{font-size:2.1rem}.sync-description{font-size:.95rem}
-  .primary,.secondary{font-size:.92rem;padding:.95rem 1.4rem;border-radius:1.4rem}
-  .standalone-content>.secondary{font-size:.85rem;margin:.8rem .5rem 0 0}.standalone-content>.secondary+.secondary{margin-left:0}
-  .standalone-content .sync-description{font-size:.95rem}.sync-state{font-size:.82rem}.sync-note,.standalone-content>.sync-note,.sync-content .sync-note{font-size:.78rem}
-  .sync-content h3,.standalone-content h3{font-size:1.1rem}.sync-content p{font-size:.88rem}.back-button{font-size:.85rem}
-  .login-form label{font-size:.85rem}.login-form input{font-size:.95rem}
-  .about-links li,.about-link{font-size:.9rem}.donation h3{font-size:1.05rem}.donation-network{font-size:.72rem}.donation-address{font-size:.68rem}
+  .toast{padding:1rem 1.6rem;border-radius:1.4rem;bottom:2.4rem}
+  .sync-panel{width:52rem;border-radius:1.8rem}
+  .primary,.secondary{padding:.95rem 1.4rem;border-radius:1.4rem}
+  .standalone-content>.secondary{margin:.8rem .5rem 0 0}.standalone-content>.secondary+.secondary{margin-left:0}
 }
-/* 10-foot TV scaling: 720p webOS displays (80rem+) and 1080p/4K displays (100rem+) */
-@media (min-aspect-ratio: 1/1) and (min-width: 80rem){
-  :root{font-size:125%}
-  body{overflow:hidden}
-  #app{height:100dvh}
-}
-@media (min-aspect-ratio: 1/1) and (min-width: 100rem){
-  :root{font-size:150%}
-}
-/* Phones: the rooms wrap under the app name */
-@media (max-aspect-ratio: 1/1), (max-width: 767px){
-  :root{font-size:100%}
+/* Narrow, short, or portrait viewports (in rem): stack vertically and allow scrolling */
+@media (max-aspect-ratio: 1/1), (max-width: 55.99rem), (max-height: 29.99rem){
   body{overflow:auto}
   #app{height:auto;min-height:100dvh;padding:0 1.2rem;grid-template-rows:auto auto auto}
   header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:1rem 0 .4rem}
@@ -191,7 +203,7 @@ button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fi
   .scene-heading{width:auto}
   .scene-list{max-width:100%;gap:.6rem}
   .scenes .scene-button{min-width:6rem}
-  #status,#status.offline{max-width:100%;font-size:.68rem;white-space:normal}
+  #status,#status.offline{max-width:100%;white-space:normal}
 }
 .stage-caption .summary{display:block;font-size:1rem;color:var(--text-2);margin:.55rem 0 0}
 :root .light-row.on .toggle{background:var(--toggle-track-on)}:root .light-row.on .toggle i{background:var(--toggle-knob-on)}
