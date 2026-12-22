@@ -71,9 +71,13 @@ button:focus-visible svg{color:var(--ink)!important}
 :root[data-theme=day]{--text:#1d1d1f;--text-2:rgba(29,29,31,.76);--text-3:rgba(29,29,31,.65);--glass:rgba(255,255,255,.56);--glass-2:rgba(255,255,255,.92);--line:rgba(0,0,0,.06);--panel:rgba(255,255,255,.4);--well:rgba(0,0,0,.05);--solid:#f5f5f7;--fbg:#1d1d1f;--fink:#fff;--ring:rgba(0,0,0,.14);--warm:#b8690a;--warm-bg:rgba(255,190,90,.24);--amber:#c27a12;--canvas:#e9eaed;
   --backdrop:linear-gradient(90deg,rgba(246,246,248,.66),rgba(246,246,248,.12) 55%,rgba(246,246,248,.34)),url(/silk-day.jpg) center/cover no-repeat,#e9eaed;--scrim:rgba(236,236,240,.8);color-scheme:light}
 :root{color:var(--text);background:var(--backdrop);background-color:var(--canvas);font-size:100%}
-/* 10-foot TV scaling gated on LG webOS runtime (set pre-paint in index.html) so browser zoom still doubles text */
-:root[data-tv-scale="720"]{font-size:125%}
-:root[data-tv-scale="1080"]{font-size:150%}
+/* 10-foot TV scaling gated on LG webOS runtime (set pre-paint in index.html) and sized by CSS viewport */
+@media (min-aspect-ratio: 1/1) and (min-width: 80rem){
+  :root[data-webos]{font-size:125%}
+}
+@media (min-aspect-ratio: 1/1) and (min-width: 100rem){
+  :root[data-webos]{font-size:150%}
+}
 body{background:var(--backdrop);background-color:var(--canvas);color:var(--text);overflow:auto}
 /* Explicit canvases: OLED Dark is true black, Light keeps the crisp silver canvas. */
 :root[data-theme=oled],:root[data-theme=night]{background-color:#000}
@@ -151,7 +155,7 @@ button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fi
 .login-form label{font-size:.85rem}.login-form input{font-size:.95rem}
 .about-links li,.about-link{font-size:.9rem}.donation h3{font-size:1.05rem}.donation-network{font-size:.72rem}.donation-address{font-size:.68rem}
 /* TV and other landscape screens (layout geometry and spacing only) */
-@media (min-aspect-ratio: 1/1) and (min-width: 768px){
+@media (min-aspect-ratio: 1/1) and (min-width: 56rem) and (min-height: 30rem){
   #app{grid-template-rows:4.8rem minmax(0,1fr) 6.2rem;padding:0 2.6rem}
   header{display:flex;align-items:center;gap:1.4rem;min-width:0}
   .brand{flex:none;gap:.8rem}.logo{width:2.6rem;height:2.6rem;border-radius:.85rem}.logo svg{width:1.45rem;height:1.45rem}
@@ -184,8 +188,8 @@ button:focus-visible svg,button:focus-visible .light-title strong{color:var(--fi
   .primary,.secondary{padding:.95rem 1.4rem;border-radius:1.4rem}
   .standalone-content>.secondary{margin:.8rem .5rem 0 0}.standalone-content>.secondary+.secondary{margin-left:0}
 }
-/* Narrow or portrait viewports: wrap rooms under app name and allow vertical scrolling */
-@media (max-aspect-ratio: 1/1), (max-width: 767px){
+/* Narrow, short, or portrait viewports (in rem): stack vertically and allow scrolling */
+@media (max-aspect-ratio: 1/1), (max-width: 55.99rem), (max-height: 29.99rem){
   body{overflow:auto}
   #app{height:auto;min-height:100dvh;padding:0 1.2rem;grid-template-rows:auto auto auto}
   header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:1rem 0 .4rem}

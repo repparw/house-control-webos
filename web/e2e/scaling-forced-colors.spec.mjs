@@ -20,25 +20,25 @@ async function measureFontSizes(page) {
     ])), TEXT_SELECTORS);
 }
 
-test('doubles effective text size under 200% page zoom without horizontal overflow', async ({ page }) => {
+test('keeps rem typography stable across halved CSS viewports (200% page-zoom approximation) without horizontal overflow', async ({ page }) => {
   await gotoApp(page);
 
   for (const pair of [
-    { base: { width: 1920, height: 1080 }, zoomed: { width: 960, height: 540 } },
-    { base: { width: 1280, height: 720 }, zoomed: { width: 640, height: 360 } },
+    { base: { width: 1920, height: 1080 }, halved: { width: 960, height: 540 } },
+    { base: { width: 1280, height: 720 }, halved: { width: 640, height: 360 } },
   ]) {
     await page.setViewportSize(pair.base);
     await expect(page.locator(':root')).toHaveCSS('font-size', '16px');
     const baseSizes = await measureFontSizes(page);
 
-    await page.setViewportSize(pair.zoomed);
+    await page.setViewportSize(pair.halved);
     await expect(page.locator(':root')).toHaveCSS('font-size', '16px');
     await expect(page.locator('body')).toHaveCSS('overflow', 'auto');
-    const zoomedSizes = await measureFontSizes(page);
+    const halvedSizes = await measureFontSizes(page);
 
     for (const sel of TEXT_SELECTORS) {
-      // At 200% page zoom, physical size is 2 * CSS size; equal CSS size => 200% effective growth.
-      expect((zoomedSizes[sel] * 2) / baseSizes[sel], `${pair.base.width}x${pair.base.height} ${sel}`).toBeCloseTo(2, 4);
+      // Halving the CSS viewport approximates 200% page zoom; equal CSS sizes mean 2x physical growth.
+      expect((halvedSizes[sel] * 2) / baseSizes[sel], `${pair.base.width}x${pair.base.height} ${sel}`).toBeCloseTo(2, 4);
     }
 
     const layout = await page.evaluate(() => ({
@@ -49,20 +49,20 @@ test('doubles effective text size under 200% page zoom without horizontal overfl
     expect(layout.minFilterHeight).toBeGreaterThanOrEqual(24);
   }
 
-  // At 640x360 (200% zoom on 1280x720), content reflows vertically and scrolls.
+  // At 640x360 (halved 1280x720 viewport), content reflows vertically and scrolls.
   const canScrollVertically = await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight);
   expect(canScrollVertically).toBe(true);
 });
 
-test('doubles computed font sizes under 200% text-only zoom', async ({ page, context }) => {
+test('doubles computed font sizes under 200% text-only zoom without overlapping Explore controls', async ({ page, context }) => {
   await gotoApp(page);
   const cdp = await context.newCDPSession(page);
 
-  for (const viewport of [
-    { width: 1280, height: 720 },
-    { width: 1920, height: 1080 },
+  for (const check of [
+    { viewport: { width: 1280, height: 720 }, stacked: true },
+    { viewport: { width: 1920, height: 1080 }, stacked: false },
   ]) {
-    await page.setViewportSize(viewport);
+    await page.setViewportSize(check.viewport);
     await cdp.send('Page.setFontSizes', { fontSizes: { standard: 16 } });
     const baseSizes = await measureFontSizes(page);
 
@@ -71,38 +71,93 @@ test('doubles computed font sizes under 200% text-only zoom', async ({ page, con
     const enlargedSizes = await measureFontSizes(page);
 
     for (const sel of TEXT_SELECTORS) {
-      expect(enlargedSizes[sel] / baseSizes[sel], `${viewport.width}x${viewport.height} ${sel}`).toBeCloseTo(2, 4);
+      expect(enlargedSizes[sel] / baseSizes[sel], `${check.viewport.width}x${check.viewport.height} ${sel}`).toBeCloseTo(2, 4);
     }
 
-    const noHorizontalOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-    expect(noHorizontalOverflow).toBe(true);
+    // Open Explore in 3D and verify stage controls stay inside the stage without overlapping the caption.
+    const orbit = page.locator('#orbit');
+    await orbit.click();
+    await expect(page.locator('#camera-controls')).toBeVisible();
+
+    const geometry = await page.evaluate(() => {
+      const stage = document.querySelector('.stage').getBoundingClientRect();
+      const caption = document.querySelector('.stage-caption').getBoundingClientRect();
+      const controls = document.querySelector('.stage-controls').getBoundingClientRect();
+      const orbitBox = document.querySelector('#orbit').getBoundingClientRect();
+      const layoutStyle = getComputedStyle(document.querySelector('.layout'));
+      return {
+        noHorizontalOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+        stacked: layoutStyle.display === 'flex' && layoutStyle.flexDirection === 'column',
+        controlsBelowCaption: controls.top >= caption.bottom && orbitBox.top >= caption.bottom,
+        controlsInsideStage: controls.top >= stage.top && controls.bottom <= stage.bottom
+          && controls.left >= stage.left && controls.right <= stage.right,
+      };
+    });
+    expect(geometry.noHorizontalOverflow, `${check.viewport.width}x${check.viewport.height} overflow`).toBe(true);
+    expect(geometry.stacked, `${check.viewport.width}x${check.viewport.height} stacked`).toBe(check.stacked);
+    expect(geometry.controlsBelowCaption, `${check.viewport.width}x${check.viewport.height} caption overlap`).toBe(true);
+    expect(geometry.controlsInsideStage, `${check.viewport.width}x${check.viewport.height} stage bounds`).toBe(true);
+
+    await orbit.click();
+    await expect(page.locator('#camera-controls')).toBeHidden();
   }
 });
 
-test('preserves 720p and 1080p TV root scaling when webOS runtime is present', async ({ browser }) => {
+test('sizes webOS TV root tier from the CSS viewport rather than screen.width', async ({ browser }) => {
   for (const tv of [
-    { width: 1280, height: 720, scale: '720', fontSize: '20px' },
-    { width: 1920, height: 1080, scale: '1080', fontSize: '24px' },
+    {
+      name: 'simulated PalmSystem 1280x720 viewport on 1920x1080 screen',
+      runtime: 'PalmSystem',
+      viewport: { width: 1280, height: 720 },
+      screen: { width: 1920, height: 1080 },
+      fontSize: '20px',
+    },
+    {
+      name: 'simulated webOSSystem 1920x1080 viewport on 1920x1080 screen',
+      runtime: 'webOSSystem',
+      viewport: { width: 1920, height: 1080 },
+      screen: { width: 1920, height: 1080 },
+      fontSize: '24px',
+      resizeTo: { width: 1280, height: 720, fontSize: '20px' },
+    },
   ]) {
     const context = await browser.newContext({
-      viewport: { width: tv.width, height: tv.height },
-      screen: { width: tv.width, height: tv.height },
+      viewport: tv.viewport,
+      screen: tv.screen,
       colorScheme: 'dark',
     });
     try {
       const page = await context.newPage();
-      await page.addInitScript(() => {
-        window.webOSSystem = {};
-      });
+      await page.addInitScript((runtime) => {
+        window[runtime] = {};
+      }, tv.runtime);
       await gotoApp(page);
 
-      expect(await page.evaluate(() => document.documentElement.dataset.tvScale)).toBe(tv.scale);
+      expect(await page.evaluate(() => document.documentElement.dataset.webos), tv.name).toBe('1');
       await expect(page.locator(':root')).toHaveCSS('font-size', tv.fontSize);
-      expect(await page.evaluate(() => ({
-        appHeight: Math.round(document.querySelector('#app').getBoundingClientRect().height),
-        overflows: document.documentElement.scrollHeight > window.innerHeight
-          || document.documentElement.scrollWidth > window.innerWidth,
-      }))).toEqual({ appHeight: tv.height, overflows: false });
+      expect(await page.evaluate(() => {
+        const rooms = document.querySelector('.rooms');
+        return {
+          appHeight: Math.round(document.querySelector('#app').getBoundingClientRect().height),
+          roomsOverflow: rooms.scrollWidth > rooms.clientWidth,
+          overflows: document.documentElement.scrollHeight > window.innerHeight
+            || document.documentElement.scrollWidth > window.innerWidth,
+        };
+      }), tv.name).toEqual({ appHeight: tv.viewport.height, roomsOverflow: false, overflows: false });
+
+      if (tv.resizeTo) {
+        await page.setViewportSize({ width: tv.resizeTo.width, height: tv.resizeTo.height });
+        await expect(page.locator(':root')).toHaveCSS('font-size', tv.resizeTo.fontSize);
+        expect(await page.evaluate(() => {
+          const rooms = document.querySelector('.rooms');
+          return {
+            appHeight: Math.round(document.querySelector('#app').getBoundingClientRect().height),
+            roomsOverflow: rooms.scrollWidth > rooms.clientWidth,
+            overflows: document.documentElement.scrollHeight > window.innerHeight
+              || document.documentElement.scrollWidth > window.innerWidth,
+          };
+        }), `${tv.name} resized`).toEqual({ appHeight: tv.resizeTo.height, roomsOverflow: false, overflows: false });
+      }
     } finally {
       await context.close();
     }
