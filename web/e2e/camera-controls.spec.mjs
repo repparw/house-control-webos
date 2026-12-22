@@ -92,6 +92,57 @@ test('Explore in 3D exposes single-pointer camera toolbar buttons for orbit, zoo
   await expect(zoomOut).toBeEnabled();
   await expect.poll(async () => moved(initial, await readPoint(page)), { timeout: 15_000 }).toBeLessThan(0.005);
 
+  // Enter on a focused .camera-button activates the button without exiting 3D mode.
+  await rotateLeft.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(orbit).toHaveClass(/active/);
+  await expect(orbit).toHaveAttribute('aria-pressed', 'true');
+  await expect(toolbar).toBeVisible();
+  await expect.poll(async () => moved(initial, await readPoint(page)), { timeout: 10_000 }).toBeGreaterThan(0.005);
+
+  // Enter on focused #all-off exits 3D mode without turning off the lights.
+  const firstLight = page.locator('.light-row:not(:disabled)').first();
+  if ((await page.locator('.light-row.on').count()) === 0) {
+    await firstLight.click();
+    await expect(page.locator('.light-row.on')).not.toHaveCount(0);
+  }
+  const lightsOnBefore = await page.locator('.light-row.on').count();
+  const allOff = page.locator('#all-off');
+  await allOff.focus();
+  await page.keyboard.press('Enter');
+  await expect(toolbar).toBeHidden();
+  await expect(orbit).not.toHaveClass(/active/);
+  await expect(orbit).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.light-row.on')).toHaveCount(lightsOnBefore);
+
+  // Enter on a focused enabled .light-row exits 3D mode without toggling the row on keyup.
+  await orbit.click();
+  await expect(toolbar).toBeVisible();
+  const rowPressedBefore = await firstLight.getAttribute('aria-pressed');
+  const demoLightsBefore = await page.evaluate(() => structuredClone(window.__houseTV.state.lights));
+  await firstLight.focus();
+  await page.keyboard.press('Enter');
+  await expect(toolbar).toBeHidden();
+  await expect(orbit).not.toHaveClass(/active/);
+  await expect(orbit).toHaveAttribute('aria-pressed', 'false');
+  await expect(firstLight).toHaveAttribute('aria-pressed', rowPressedBefore);
+  expect(await page.evaluate(() => window.__houseTV.state.lights)).toEqual(demoLightsBefore);
+
+  // Back (461) still exits 3D mode from the camera toolbar and restores focus to #orbit.
+  await orbit.click();
+  await expect(toolbar).toBeVisible();
+  await rotateLeft.focus();
+  await page.evaluate(() => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Unidentified', keyCode: 461, bubbles: true, cancelable: true }));
+  });
+  await expect(toolbar).toBeHidden();
+  await expect(orbit).not.toHaveClass(/active/);
+  await expect(orbit).toHaveAttribute('aria-pressed', 'false');
+  await expect(orbit).toBeFocused();
+
+  await orbit.click();
+  await expect(toolbar).toBeVisible();
   await rotateLeft.focus();
   await page.keyboard.press('Escape');
   await expect(toolbar).toBeHidden();

@@ -215,9 +215,16 @@ export function attachNavigation(state, options = {}) {
       } else if (event.key === '0') {
         event.preventDefault();
         state.resetView?.();
-      } else if (event.key === 'Enter') {
-        event.preventDefault();
-        back();
+      } else if (event.key === 'Enter' || event.keyCode === 13) {
+        const active = doc.activeElement;
+        const isCameraButton = Boolean(
+          active?.matches?.('#camera-controls .camera-button:not(:disabled)')
+          && !(/** @type {HTMLButtonElement} */ (active).disabled),
+        );
+        if (!isCameraButton) {
+          event.preventDefault();
+          back();
+        }
       }
       return;
     }

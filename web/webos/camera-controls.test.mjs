@@ -58,6 +58,75 @@ test('attachNavigation routes orbit, zoom, reset, and Enter/Escape keys while or
   nav.detach();
 });
 
+test('attachNavigation yields Enter only to enabled camera toolbar buttons while orbiting and exits otherwise', () => {
+  let onKeyDown;
+  const body = { tagName: 'BODY' };
+  const documentElement = { tagName: 'HTML' };
+  const doc = {
+    activeElement: null,
+    body,
+    documentElement,
+    addEventListener: (_type, fn) => { onKeyDown = fn; },
+    removeEventListener() {},
+    querySelector: () => null,
+  };
+  const state = {
+    app: /** @type {any} */ ({ querySelectorAll: () => [] }),
+    sceneNodes: new Map(),
+    modal: null,
+    room: 'all',
+    deviceKind: 'lights',
+    orbiting: true,
+    world: { orbit() {} },
+    closeModal() {},
+    selectRoom() {},
+  };
+
+  const nav = attachNavigation(state, { document: /** @type {any} */ (doc), window: /** @type {any} */ ({ close() {} }) });
+  const press = (event) => {
+    let prevented = false;
+    onKeyDown({ ...event, preventDefault() { prevented = true; } });
+    return prevented;
+  };
+
+  const enabledCameraButton = {
+    id: '',
+    disabled: false,
+    matches: sel => sel === '#camera-controls .camera-button:not(:disabled)',
+  };
+
+  // Enabled camera toolbar buttons keep native Enter activation.
+  state.orbiting = true;
+  doc.activeElement = enabledCameraButton;
+  assert.equal(press({ key: 'Enter' }), false);
+  assert.equal(state.orbiting, true);
+
+  // Back (461) and Escape still exit 3D mode when a camera toolbar button is focused.
+  for (const event of [{ key: 'Unidentified', keyCode: 461 }, { key: 'Escape' }]) {
+    state.orbiting = true;
+    doc.activeElement = enabledCameraButton;
+    assert.equal(press(event), true);
+    assert.equal(state.orbiting, false);
+  }
+
+  // Disabled camera buttons, other controls (#all-off, #orbit), and non-interactive focus exit 3D mode on Enter.
+  for (const active of [
+    { id: '', disabled: true, matches: sel => sel === '#camera-controls .camera-button:not(:disabled)' },
+    { id: '', disabled: true, matches: () => false },
+    { id: 'all-off', disabled: false, matches: sel => sel === '#all-off' },
+    { id: 'orbit', disabled: false, matches: sel => sel === '#orbit' },
+    body,
+    documentElement,
+    null,
+  ]) {
+    state.orbiting = true;
+    doc.activeElement = active;
+    assert.equal(press({ key: 'Enter' }), true);
+    assert.equal(state.orbiting, false);
+  }
+  nav.detach();
+});
+
 test('attachNavigation notifies orbiting setter on Enter, Escape, BrowserBack, and webOS Back (461)', () => {
   let onKeyDown;
   const doc = {

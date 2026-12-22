@@ -432,6 +432,55 @@ test('holding OK past the long-press threshold opens controls and suppresses the
   harness.detach();
 });
 
+test('Enter/OK does not arm a hold or toggle on keyup while orbiting, and works normally once exited', () => {
+  const doc = createDocument();
+  const button = doc.createElement('button');
+  const timers = fakeTimers();
+  let orbiting = true;
+  let toggles = 0;
+  let longPresses = 0;
+  const detach = attachLightRowInput(button, {
+    onToggle: () => { toggles += 1; },
+    onLongPress: () => { longPresses += 1; },
+    isOrbiting: () => orbiting,
+    longPressMs: 100,
+    setTimer: timers.setTimer,
+    clearTimer: timers.clearTimer,
+  });
+
+  for (const down of [
+    keyEvent('keydown', { key: 'Enter', target: button }),
+    keyEvent('keydown', { key: 'Unidentified', keyCode: 13, target: button }),
+  ]) {
+    button.dispatchEvent(down);
+    assert.equal(down.defaultPrevented, false, 'lets navigation handle Enter/OK while orbiting');
+    assert.equal(timers.remaining, 0, 'does not arm hold timer while orbiting');
+    timers.fire();
+    button.dispatchEvent(keyEvent('keyup', { key: down.key, keyCode: down.keyCode }));
+    assert.equal(toggles, 0, 'does not toggle on keyup while orbiting');
+    assert.equal(longPresses, 0, 'does not long-press while orbiting');
+  }
+
+  // Once outside Explore, normal short press and long press work as usual.
+  orbiting = false;
+  const shortDown = keyEvent('keydown', { key: 'Enter', target: button });
+  button.dispatchEvent(shortDown);
+  assert.equal(shortDown.defaultPrevented, true);
+  assert.equal(timers.remaining, 1);
+  button.dispatchEvent(keyEvent('keyup', { key: 'Enter' }));
+  assert.equal(toggles, 1, 'short press toggles once outside Explore');
+  assert.equal(longPresses, 0);
+
+  const longDown = keyEvent('keydown', { key: 'Enter', target: button });
+  button.dispatchEvent(longDown);
+  assert.equal(longDown.defaultPrevented, true);
+  timers.fire();
+  assert.equal(longPresses, 1, 'long press opens controls outside Explore');
+  button.dispatchEvent(keyEvent('keyup', { key: 'Enter' }));
+  assert.equal(toggles, 1, 'release after long press does not toggle');
+  detach();
+});
+
 test('blur or Back before the long-press threshold cancels the hold without toggling', () => {
   for (const cancel of ['blur', 'escape']) {
     const doc = createDocument();
