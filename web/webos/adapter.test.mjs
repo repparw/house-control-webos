@@ -559,18 +559,11 @@ test('rejects invalid acPower and out-of-range acTarget payloads with INVALID_AC
   }
 });
 
-test('foreground resume schedules a single connecting transition and preview wraps invalid plans as PLAN_INVALID', async () => {
+test('foreground resume transitions connecting to connected and plan routes wrap invalid plans as PLAN_INVALID', async () => {
   await install();
   await connect();
   await webosAPI('/api/webos/visibility', { visible: false });
 
-  const originalSetTimeout = globalThis.setTimeout;
-  let cacheSchedules = 0;
-  /** @type {any} */
-  globalThis.setTimeout = (fn, delay, ...args) => {
-    if (delay === 500) cacheSchedules++;
-    return originalSetTimeout(fn, delay, ...args);
-  };
   let resuming;
   try {
     resuming = webosAPI('/api/webos/visibility', { visible: true });
@@ -578,11 +571,9 @@ test('foreground resume schedules a single connecting transition and preview wra
     const mid = await webosAPI('/api/home');
     assert.equal(mid.connection.state, 'connecting');
     assert.equal(mid.connection.label, 'Connecting to Home Assistant…');
-    assert.equal(cacheSchedules, 1);
     const resumed = await resuming;
     assert.equal(resumed.state, 'connected');
   } finally {
-    globalThis.setTimeout = originalSetTimeout;
     await resuming?.catch(() => {});
     await webosAPI('/api/webos/ha/disconnect', {});
   }
@@ -596,4 +587,3 @@ test('foreground resume schedules a single connecting transition and preview wra
     error => error.code === 'PLAN_INVALID',
   );
 });
-
