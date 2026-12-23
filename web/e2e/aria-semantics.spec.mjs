@@ -18,6 +18,24 @@ test('exposes ARIA states, landmarks, hidden icons, and polite live readouts', a
   await page.keyboard.press('Escape');
   await expect(orbit).toHaveAttribute('aria-pressed', 'false');
 
+  const status = page.locator('#status');
+  await expect(status).toHaveAttribute('role', 'status');
+  await expect(status).toHaveAttribute('aria-live', 'polite');
+  await expect(status).toHaveAttribute('aria-atomic', 'true');
+  await expect(page.locator('.stage > [role="status"][aria-live="polite"][aria-atomic="true"]')).toHaveCount(1);
+
+  const statusMutations = await page.evaluate(async () => {
+    const target = document.querySelector('#status');
+    let count = 0;
+    const observer = new MutationObserver(() => { count += 1; });
+    observer.observe(target, { childList: true, characterData: true, subtree: true });
+    window.dispatchEvent(new Event('weboshomechange'));
+    await new Promise(r => setTimeout(r, 100));
+    observer.disconnect();
+    return count;
+  });
+  expect(statusMutations).toBe(0);
+
   await page.locator('[data-kind="acs"]').click();
   const temp = page.locator('.temperature').first();
   await expect(temp).toHaveAttribute('role', 'status');
@@ -38,4 +56,15 @@ test('exposes ARIA states, landmarks, hidden icons, and polite live readouts', a
     return [afterNoop, count];
   });
   expect(mutations).toEqual([0, 1]);
+});
+
+test('mounts 3D fallback notice inside a pre-mounted polite live container', async ({ page }) => {
+  await page.route('**/assets/world-*.js', route => route.abort());
+  await gotoApp(page);
+
+  const container = page.locator('.stage > [role="status"][aria-live="polite"][aria-atomic="true"]');
+  await expect(container).toHaveCount(1);
+  const notice = container.locator('.render-error');
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveText('3D is unavailable on this device. You can still use the controls on the right.');
 });

@@ -270,8 +270,10 @@ export function createModalController(deps) {
       } catch (error) {
         submitting = false;
         cancel.disabled = confirmButton.disabled = false;
-        message.textContent = error.message;
         returnToConnections();
+        requestAnimationFrame(() => {
+          if (isActive() && message.isConnected) message.textContent = error.message;
+        });
       }
     }, 'primary');
 
@@ -339,6 +341,8 @@ export function createModalController(deps) {
     const panel = el('section', 'sync-panel');
     const message = el('p', 'sync-note');
     message.setAttribute('role', 'status');
+    message.setAttribute('aria-live', 'polite');
+    message.setAttribute('aria-atomic', 'true');
     const haStatus = await api('/api/webos/ha/status');
     if (requestId !== settingsRequest) return;
     panel.append(el('h2', '', 'House Control for webOS'), el('p', 'sync-description', 'Import your floor plan and connect directly to Home Assistant on your local network.'));
