@@ -57,13 +57,17 @@ async function measureBorderContrast(locator) {
     const fillBg = composite(parseColor(style.backgroundColor) || { r: 0, g: 0, b: 0, a: 0 }, parentBg);
     const borderRaw = parseColor(style.borderTopColor);
     const borderRendered = composite(borderRaw, style.backgroundClip === 'border-box' ? fillBg : parentBg);
+    const textRaw = parseColor(style.color);
+    const textRendered = textRaw ? composite(textRaw, fillBg) : null;
 
     return {
       borderWidth: style.borderTopWidth,
       borderStyle: style.borderTopStyle,
       borderColor: style.borderTopColor,
+      color: style.color,
       vsParent: ratio(borderRendered, parentBg),
       vsFill: ratio(borderRendered, fillBg),
+      textVsBg: textRendered ? ratio(textRendered, fillBg) : 0,
     };
   });
 }
@@ -277,3 +281,32 @@ for (const theme of [
     expect(Math.abs(autoAfter.height - autoBefore.height), `${theme.name} .appearance-option height shift`).toBeLessThan(0.05);
   });
 }
+
+test('meets >= 4.5:1 text contrast for Light theme .setup-error when boot fails', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    localStorage.setItem('house-control:webos:theme:v1', 'light');
+  });
+  await page.route('**/plans/demo-loft.json', (route) => route.fulfill({ status: 500, body: 'boot error' }));
+  await page.goto('/');
+
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('day');
+  const setupError = page.locator('.setup .setup-error');
+  await expect(setupError).toBeVisible();
+  await expect(setupError).toHaveText('The bundled demo plan could not be loaded.');
+  await expect(setupError).toHaveCSS('color', 'rgb(138, 79, 0)');
+
+  const amberColor = await page.evaluate(() => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--amber)';
+    document.body.append(probe);
+    const computed = getComputedStyle(probe).color;
+    probe.remove();
+    return computed;
+  });
+  expect(amberColor).toBe('rgb(138, 79, 0)');
+
+  const m = await measureBorderContrast(setupError);
+  expect(m.color).toBe('rgb(138, 79, 0)');
+  expect(m.textVsBg, 'Light theme .setup-error contrast vs composited ancestor background').toBeGreaterThanOrEqual(4.5);
+});

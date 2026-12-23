@@ -53,7 +53,7 @@
   --ring: rgba(0, 0, 0, .14);
   --warm: #b8690a;
   --warm-bg: rgba(255, 190, 90, .24);
-  --amber: #c27a12;
+  --amber: #8a4f00;
   --canvas: #e9eaed;
   --backdrop: linear-gradient(90deg, rgba(246, 246, 248, .66), rgba(246, 246, 248, .12) 55%, rgba(246, 246, 248, .34)), url(/silk-day.jpg) center/cover no-repeat, #e9eaed;
   --scrim: rgba(236, 236, 240, .8);
