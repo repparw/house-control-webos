@@ -1,11 +1,19 @@
 name: Luma widget
 on:
+  push:
+    branches: ['main']
+    paths:
+      - 'integrations/luma/**'
+      - '.github/workflows/luma.yml'
   pull_request:
     paths:
       - 'integrations/luma/**'
       - '.github/workflows/luma.yml'
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   widget:
     runs-on: ubuntu-latest
