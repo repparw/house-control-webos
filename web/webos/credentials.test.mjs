@@ -2,24 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHACredentialStore } from '../src/webos-credentials.js';
 import { createFakeKeymanager } from './fake-keymanager.mjs';
+import { createFakeStorage } from './fake-storage.mjs';
 
 const credentials = { url: 'homeassistant.local', token: 'example-long-lived-token' };
 const normalized = { ...credentials, url: 'http://homeassistant.local:8123' };
 
 function fakePlatform() {
-  const records = new Map();
-  const writes = [];
+  const storage = createFakeStorage();
   const keymanager = createFakeKeymanager();
   return {
-    records,
-    writes,
+    records: storage.map,
+    writes: storage.writes,
     methods: keymanager.methods,
     fail: method => keymanager.fail(method, new Error(credentials.token)),
-    storage: {
-      getItem: id => records.get(id) ?? null,
-      setItem: (id, value) => { writes.push([id, value]); records.set(id, value); },
-      removeItem: id => records.delete(id),
-    },
+    storage,
     request: keymanager.request,
   };
 }
@@ -105,7 +101,7 @@ test('no plaintext token reaches storage across connect, reload and disconnect',
   const platform = fakePlatform();
   const token = 'plaintext-sentinel-token-0123456789';
   const assertNoPlaintext = stage => {
-    for (const [id, value] of [...platform.writes, ...platform.records]) {
+    for (const [id, value] of [...platform.writes.map(entry => [entry.key, entry.value]), ...platform.records]) {
       assert.ok(!String(value).includes(token) && !String(id).includes(token), `${stage} wrote the HA token to ${id}; store only the Keymanager3 envelope`);
       assert.ok(!String(value).includes('homeassistant.local'), `${stage} wrote the HA URL in plaintext to ${id}`);
     }

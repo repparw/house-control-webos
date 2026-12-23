@@ -2,6 +2,7 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { webosAPI } from '../src/webos.js';
 import { FakeSocket } from './fake-socket.mjs';
+import { createFakeStorage } from './fake-storage.mjs';
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -44,20 +45,10 @@ function labeledState(attributes = { friendly_name: 'Pieza' }) {
   };
 }
 
-function useStorage() {
-  const saved = new Map();
-  globalThis.localStorage = {
-    getItem: key => saved.get(key) ?? null,
-    setItem: (key, value) => saved.set(key, value),
-    removeItem: key => saved.delete(key),
-  };
-  return saved;
-}
-
 async function install(planValue = plan(), states = [
   { entity_id: 'light.ha', state: 'off', attributes: { friendly_name: 'Kitchen' }, last_updated: new Date().toISOString() },
 ]) {
-  useStorage();
+  globalThis.localStorage = createFakeStorage();
   globalThis.WebSocket = FakeSocket;
   globalThis.fetch = async () => ({ ok: true, json: async () => structuredClone(planValue) });
   FakeSocket.reset({ states });

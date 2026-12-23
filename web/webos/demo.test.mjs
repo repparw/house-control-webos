@@ -2,14 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { webosAPI } from '../src/webos.js';
+import { createFakeStorage } from './fake-storage.mjs';
 
 test('imported bindings remain isolated while scenes and demo reset work', async () => {
-  const storage = new Map();
-  globalThis.localStorage = {
-    getItem: key => storage.get(key) ?? null,
-    setItem: (key, value) => storage.set(key, value),
-    removeItem: key => storage.delete(key),
-  };
+  globalThis.localStorage = createFakeStorage();
   const plan = JSON.parse(await readFile(new URL('../public/plans/demo-loft.json', import.meta.url)));
   const requests = [];
   globalThis.fetch = async path => {

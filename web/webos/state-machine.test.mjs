@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { createHACredentialStore } from '../src/webos-credentials.js';
 import { createFakeKeymanager } from './fake-keymanager.mjs';
 import { FakeSocket } from './fake-socket.mjs';
+import { createFakeStorage } from './fake-storage.mjs';
 
 const TOKEN = 'statemachine-sentinel-token-0000000000';
 const RECORD = 'house-control-ha-encrypted-v1';
@@ -38,13 +39,9 @@ async function freshAdapter() {
 
 // Mirrors the src/main.js flows that touch the adapter and the credential store.
 async function createWorld() {
-  const storage = new Map();
-  const writes = [];
-  globalThis.localStorage = {
-    getItem: id => storage.get(id) ?? null,
-    setItem: (id, value) => { writes.push([id, String(value)]); storage.set(id, String(value)); },
-    removeItem: id => storage.delete(id),
-  };
+  const fakeStorage = createFakeStorage();
+  const { map: storage, writes } = fakeStorage;
+  globalThis.localStorage = fakeStorage;
   globalThis.WebSocket = FakeSocket;
   globalThis.fetch = async () => ({ ok: true, json: async () => plan('Bundled demo') });
   FakeSocket.reset({
@@ -153,7 +150,7 @@ async function checkInvariants(w, path) {
       `${where}: credentials survive disconnect and would reconnect after reload (5531829)`);
   }
 
-  for (const [id, value] of [...w.writes, ...w.storage]) {
+  for (const [id, value] of [...w.writes.map(entry => [entry.key, entry.value]), ...w.storage]) {
     assert.ok(!value.includes(TOKEN) && !id.includes(TOKEN), `${where}: plaintext HA token written to localStorage key ${id}`);
   }
 
