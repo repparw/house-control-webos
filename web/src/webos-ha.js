@@ -55,6 +55,8 @@ export class HAConnection {
     this.onSnapshot = null;
     this.subscriptionId = null;
     this.staged = null;
+    // Untimed deletions mark a device unavailable but must not let older live events revive it.
+    this.stateTimes = new Map();
     this.states = new Map();
     this.requestTimeout = Number.isFinite(options.requestTimeout) ? options.requestTimeout : REQUEST_TIMEOUT;
   }
@@ -69,6 +71,7 @@ export class HAConnection {
     this.onSnapshot = typeof onSnapshot === 'function' ? onSnapshot : null;
     this.nextId = 0;
     this.connected = false;
+    this.stateTimes.clear();
     this.states.clear();
     const wsURL = url.replace(/^http/, 'ws') + '/api/websocket';
     const socket = new this.Socket(wsURL);
@@ -144,7 +147,10 @@ export class HAConnection {
   }
 
   acceptState(entityId, state) {
-    if (isOlderState(state, this.states.get(entityId))) return false;
+    const nextTime = haStateTime(state);
+    const previousTime = this.stateTimes.get(entityId);
+    if (previousTime !== undefined && nextTime !== null && nextTime < previousTime) return false;
+    if (nextTime !== null) this.stateTimes.set(entityId, nextTime);
     this.states.set(entityId, state);
     return true;
   }
@@ -163,6 +169,9 @@ export class HAConnection {
       if (!isOlderState(event, latest.get(id))) latest.set(id, event);
     }
     for (const [id, state] of latest) {
+      const time = haStateTime(state);
+      if (time !== null) this.stateTimes.set(id, time);
+      else this.stateTimes.delete(id);
       this.states.set(id, state);
       if (!this.onSnapshot) this.onState(state);
     }

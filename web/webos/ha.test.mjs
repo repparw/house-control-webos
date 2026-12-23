@@ -295,7 +295,7 @@ test('applies null-timestamp events in arrival order during staging', async () =
   client.close();
 });
 
-test('accepts live updates after a deleted-entity event clears the stored timestamp', async () => {
+test('rejects stale events after deletion but accepts a newer live state', async () => {
   class TimestampedSocket extends FakeSocket {
     send(text) {
       const msg = JSON.parse(text);
@@ -321,6 +321,12 @@ test('accepts live updates after a deleted-entity event clears the stored timest
   TimestampedSocket.last.emit({ type: 'event', id: client.subscriptionId, event: {
     data: { entity_id: 'light.kitchen', new_state: {
       entity_id: 'light.kitchen', state: 'off', last_updated: '2026-11-22T18:04:00Z',
+    } },
+  } });
+  assert.equal(seen.at(-1).state, 'unavailable');
+  TimestampedSocket.last.emit({ type: 'event', id: client.subscriptionId, event: {
+    data: { entity_id: 'light.kitchen', new_state: {
+      entity_id: 'light.kitchen', state: 'off', last_updated: '2026-11-22T18:06:00Z',
     } },
   } });
   assert.equal(seen.at(-1).state, 'off');
