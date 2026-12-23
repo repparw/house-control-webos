@@ -2,6 +2,7 @@
 // Credentials remain in memory for this first standalone integration; never write them into a floor plan.
 const ENTITY = /^(light|switch|climate|sensor)\.[a-z0-9_]{1,200}$/;
 const CONTROL_ENTITY = /^(light|switch|climate)\.[a-z0-9_]{1,200}$/;
+const COLOR_MODES = new Set(['hs', 'xy', 'rgb', 'rgbw', 'rgbww']);
 const REQUEST_TIMEOUT = 10000;
 
 export function haURL(raw) {
@@ -34,6 +35,12 @@ export function haStateTime(state) {
   return Number.isFinite(value) ? value : null;
 }
 
+function isOlderState(candidate, current) {
+  const candidateTime = haStateTime(candidate);
+  const currentTime = haStateTime(current);
+  return currentTime !== null && candidateTime !== null && candidateTime < currentTime;
+}
+
 export class HAConnection {
   constructor(Socket = globalThis.WebSocket, options = {}) {
     this.Socket = Socket;
@@ -48,7 +55,7 @@ export class HAConnection {
     this.onSnapshot = null;
     this.subscriptionId = null;
     this.staged = null;
-    this.stagedTimes = new Map();
+    // Untimed deletions mark a device unavailable but must not let older live events revive it.
     this.stateTimes = new Map();
     this.states = new Map();
     this.requestTimeout = Number.isFinite(options.requestTimeout) ? options.requestTimeout : REQUEST_TIMEOUT;
@@ -111,8 +118,7 @@ export class HAConnection {
     socket.onclose = () => {
       complete(new Error('Home Assistant disconnected.'));
       this.connected = false;
-      for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new Error('Home Assistant disconnected.')); }
-      this.pending.clear();
+      this.rejectPendingRequests();
       if (this.ws === socket) this.onDisconnect();
     };
     try {
@@ -120,14 +126,12 @@ export class HAConnection {
       // Stage before subscribing so an event cannot arrive between the subscription result and
       // the start of the snapshot. The snapshot and those events are then reconciled as one set.
       this.staged = new Map();
-      this.stagedTimes.clear();
       const subscription = this.request('subscribe_events', { event_type: 'state_changed' });
       this.subscriptionId = this.nextId;
       const [, states] = await Promise.all([subscription, this.request('get_states')]);
       this.applySnapshot(states);
       this.connected = true;
       this.staged = null;
-      this.stagedTimes.clear();
       return { url };
     } catch (error) {
       socket.close();
@@ -136,15 +140,10 @@ export class HAConnection {
   }
 
   stageState(entityId, state) {
-    const previous = this.staged.get(entityId);
-    const previousTime = this.stagedTimes.get(entityId);
-    const nextTime = haStateTime(state);
     // Events normally carry timestamps. If they do not, their arrival order is the only
     // ordering information available and the latest event wins.
-    if (previous && previousTime !== null && nextTime !== null && nextTime < previousTime) return;
+    if (isOlderState(state, this.staged.get(entityId))) return;
     this.staged.set(entityId, state);
-    if (nextTime !== null) this.stagedTimes.set(entityId, nextTime);
-    else this.stagedTimes.delete(entityId);
   }
 
   acceptState(entityId, state) {
@@ -166,11 +165,8 @@ export class HAConnection {
       if (previousTime !== null && (snapshotTime === null || snapshotTime < previousTime)) latest.set(id, previous);
     }
     for (const [id, event] of this.staged || []) {
-      const previous = latest.get(id);
-      const oldTime = haStateTime(previous);
-      const newTime = haStateTime(event);
       // A snapshot newer than a queued event must not be overwritten by that older event.
-      if (!previous || oldTime === null || newTime === null || newTime >= oldTime) latest.set(id, event);
+      if (!isOlderState(event, latest.get(id))) latest.set(id, event);
     }
     for (const [id, state] of latest) {
       const time = haStateTime(state);
@@ -186,14 +182,11 @@ export class HAConnection {
   async snapshot() {
     if (!this.connected) throw new Error('Home Assistant is not connected.');
     const previousStaged = this.staged;
-    const previousTimes = this.stagedTimes;
     this.staged = new Map();
-    this.stagedTimes = new Map();
     try {
       return this.applySnapshot(await this.request('get_states'));
     } finally {
       this.staged = previousStaged;
-      this.stagedTimes = previousTimes;
     }
   }
 
@@ -211,19 +204,22 @@ export class HAConnection {
     });
   }
 
+  rejectPendingRequests(message = 'Home Assistant disconnected.') {
+    for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new Error(message)); }
+    this.pending.clear();
+  }
+
   async call(domain, service, entityId, data = {}) {
-    if (!ENTITY.test(entityId) || !['light', 'switch', 'climate'].includes(domain) ||
-        !entityId.startsWith(domain + '.')) throw new Error('Invalid Home Assistant entity.');
+    if (!CONTROL_ENTITY.test(entityId) || !entityId.startsWith(domain + '.'))
+      throw new Error('Invalid Home Assistant entity.');
     await this.request('call_service', { domain, service, service_data: { ...data, entity_id: entityId } });
   }
 
   close() {
     const socket = this.ws;
     this.ws = null; this.connected = false; this.subscriptionId = null; this.staged = null;
-    this.stagedTimes.clear();
     if (socket) { socket.onclose = null; socket.close(); }
-    for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new Error('Home Assistant disconnected.')); }
-    this.pending.clear();
+    this.rejectPendingRequests();
   }
 }
 
@@ -233,7 +229,7 @@ export function haLightCapabilities(entity) {
   if (typeof id !== 'string' || !id.startsWith('light.'))
     return { brightness: false, temp: false, color: false, minTemp: 2200, maxTemp: 6500 };
   const modes = Array.isArray(a.supported_color_modes) ? a.supported_color_modes : [];
-  const color = modes.some(mode => ['hs', 'xy', 'rgb', 'rgbw', 'rgbww'].includes(mode));
+  const color = modes.some(mode => COLOR_MODES.has(mode));
   const temp = modes.includes('color_temp');
   const brightness = color || temp || modes.includes('brightness') || (!modes.length && Number.isFinite(a.brightness));
   const minFromMireds = Number.isFinite(a.max_mireds) && a.max_mireds > 0 ? Math.round(1e6 / a.max_mireds) : 2200;
@@ -248,22 +244,22 @@ export function haReading(entity) {
   const id = entity?.entity_id;
   if (!ENTITY.test(id)) return null;
   const state = entity.state;
-  if (state === 'unavailable' || state === 'unknown') {
-    if (id.startsWith('light.') || id.startsWith('switch.'))
-      return { online: false, light: { on: false, capabilities: haLightCapabilities(entity) } };
-    return { online: false };
-  }
-  const a = entity.attributes || {};
+  const online = state !== 'unavailable' && state !== 'unknown';
   if (id.startsWith('light.') || id.startsWith('switch.')) {
-    const light = { on: state === 'on', capabilities: haLightCapabilities(entity) };
+    const capabilities = haLightCapabilities(entity);
+    if (!online) return { online: false, light: { on: false, capabilities } };
+    const a = entity.attributes || {};
+    const light = { on: state === 'on', capabilities };
     if (state === 'on' && Number.isFinite(a.brightness)) light.brightness = Math.max(.05, Math.min(1, a.brightness / 255));
     if (a.color_mode === 'color_temp' && Number.isFinite(a.color_temp_kelvin)) {
       light.temp = a.color_temp_kelvin; light.color = null;
-    } else if (['hs', 'xy', 'rgb', 'rgbw', 'rgbww'].includes(a.color_mode) && Array.isArray(a.rgb_color)) {
+    } else if (COLOR_MODES.has(a.color_mode) && Array.isArray(a.rgb_color)) {
       light.color = '#' + a.rgb_color.slice(0, 3).map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
     }
     return { online: true, light };
   }
+  if (!online) return { online: false };
+  const a = entity.attributes || {};
   if (id.startsWith('climate.')) {
     const ac = { on: state !== 'off' };
     const mode = state === 'fan_only' ? 'fan' : state === 'heat_cool' ? 'auto' : state;
