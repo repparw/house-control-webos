@@ -1,88 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { createHACredentialStore } from '../src/webos-credentials.js';
+import { createFakeKeymanager } from './fake-keymanager.mjs';
 
 const credentials = { url: 'homeassistant.local', token: 'example-long-lived-token' };
 const normalized = { ...credentials, url: 'http://homeassistant.local:8123' };
 
-// LG's Keymanager3 rejects unknown parameters, so the fake accepts exactly the keys each
-// method takes on hardware. `mac_length` on generateKey broke real TVs (b8fbe50).
-const ALLOWED = {
-  generateKey: { top: ['name', 'params'], params: ['type', 'mode', 'padding', 'size', 'purpose'], required: ['type', 'mode', 'padding', 'size', 'purpose'] },
-  begin: { top: ['name', 'params'], params: ['type', 'mode', 'padding', 'purpose', 'mac_length', 'iv'], required: ['type', 'mode', 'padding', 'purpose', 'mac_length'] },
-  finish: { top: ['handle', 'data'] },
-  abort: { top: ['handle'] },
-  removeKey: { top: ['name'] },
-};
-
-function assertExactKeys(label, value, allowed, required = allowed) {
-  for (const key of Object.keys(value)) assert.ok(allowed.includes(key), `${label} must not send ${key}; Keymanager3 accepts only ${allowed.join(', ')}`);
-  for (const key of required) assert.ok(Object.hasOwn(value, key), `${label} must send ${key}`);
-}
-
-function assertParameters(method, parameters) {
-  const rule = ALLOWED[method];
-  assert.ok(rule, `Keymanager3 method ${method} is not used by the credential store; add it to ALLOWED only after checking LG's API`);
-  assertExactKeys(method, parameters, rule.top);
-  if (rule.params) assertExactKeys(`${method}.params`, parameters.params, rule.params, rule.required);
-}
-
 function fakePlatform() {
   const records = new Map();
   const writes = [];
-  let key;
-  let operation;
-  let fail;
-  const methods = [];
+  const keymanager = createFakeKeymanager();
   return {
     records,
     writes,
-    methods,
-    fail(method) { fail = method; },
+    methods: keymanager.methods,
+    fail: method => keymanager.fail(method, new Error(credentials.token)),
     storage: {
       getItem: id => records.get(id) ?? null,
       setItem: (id, value) => { writes.push([id, value]); records.set(id, value); },
       removeItem: id => records.delete(id),
     },
-    async request(method, parameters) {
-      const { params, data, handle } = parameters;
-      methods.push(method);
-      assertParameters(method, parameters);
-      if (method === fail) throw new Error(credentials.token);
-      if (method === 'generateKey') {
-        if (key) throw Object.assign(new Error(), { code: -10002 });
-        assert.equal(params.size, 256);
-        assert.equal(params.mac_length, undefined);
-        key = randomBytes(32);
-      } else if (method === 'begin') {
-        assert.deepEqual(params.mode, ['GCM']);
-        assert.equal(params.mac_length, '128');
-        assert.ok(key);
-        const iv = params.iv ? Buffer.from(params.iv, 'base64') : randomBytes(12);
-        operation = { iv, purpose: params.purpose[0] };
-        return { handle: '18446744073709551615', iv: iv.toString('base64') };
-      } else if (method === 'finish') {
-        assert.equal(handle, '18446744073709551615');
-        const input = Buffer.from(data, 'base64');
-        const { iv, purpose } = operation;
-        if (purpose === 'encrypt') {
-          const cipher = createCipheriv('aes-256-gcm', key, iv);
-          return { output: Buffer.concat([cipher.update(input), cipher.final(), cipher.getAuthTag()]).toString('base64') };
-        }
-        const decipher = createDecipheriv('aes-256-gcm', key, iv);
-        decipher.setAuthTag(input.subarray(-16));
-        return { output: Buffer.concat([decipher.update(input.subarray(0, -16)), decipher.final()]).toString('base64') };
-      } else if (method === 'abort') {
-        operation = undefined;
-      } else if (method === 'removeKey') {
-        if (!key) throw Object.assign(new Error(), { code: -10001 });
-        key = undefined;
-      } else {
-        assert.fail(method);
-      }
-      return { returnValue: true };
-    },
+    request: keymanager.request,
   };
 }
 
