@@ -161,10 +161,7 @@ export function attachNavigation(state, options = {}) {
         best = b;
       }
     }
-    if (best) {
-      /** @type {HTMLElement} */ (best).focus({ preventScroll: true });
-      best.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-    }
+    if (best) focus(best);
   }
 
   function back() {
