@@ -531,6 +531,56 @@ test('normal clicks toggle once and pointer long-press swallows the trailing cli
   harness.detach();
 });
 
+test('pointer long-press is suppressed if the button disables before the timer fires', () => {
+  const doc = createDocument();
+  const button = doc.createElement('button');
+  const harness = attachHarness(button, 100);
+
+  button.dispatchEvent(pointerEvent('pointerdown'));
+  button.disabled = true;
+  harness.timers.fire();
+  button.dispatchEvent(pointerEvent('pointerup'));
+
+  assert.equal(harness.longPresses, 0, 'disabled button does not fire pointer long-press');
+
+  button.disabled = false;
+  button.dispatchEvent({ type: 'click' });
+  assert.equal(harness.toggles, 1, 'suppressed pointer long-press does not swallow a later click');
+  harness.detach();
+});
+
+test('cross-input holds cancel each other and stray pointer leave ignores keyboard holds', () => {
+  const doc = createDocument();
+  const button = doc.createElement('button');
+  const harness = attachHarness(button, 100);
+
+  // Pointer hold cancelled by Enter keydown; stray pointerleave must not cancel the new keyboard hold.
+  button.dispatchEvent(pointerEvent('pointerdown'));
+  button.dispatchEvent(keyEvent('keydown', { key: 'Enter', target: button }));
+  assert.equal(harness.timers.remaining, 1, 'keyboard hold replaces pointer hold');
+  button.dispatchEvent(pointerEvent('pointerleave'));
+  assert.equal(harness.timers.remaining, 1, 'stray pointerleave does not cancel active keyboard hold');
+  harness.timers.fire();
+  assert.equal(harness.longPresses, 1, 'keyboard long-press fires once');
+  button.dispatchEvent(keyEvent('keyup', { key: 'Enter' }));
+  assert.equal(harness.toggles, 0);
+
+  // Keyboard hold cancelled by pointerdown; trailing Enter keyup must not toggle.
+  button.dispatchEvent(keyEvent('keydown', { key: 'Enter', target: button }));
+  button.dispatchEvent(pointerEvent('pointerdown'));
+  assert.equal(harness.timers.remaining, 1, 'pointer hold replaces keyboard hold');
+  button.dispatchEvent(keyEvent('keyup', { key: 'Enter' }));
+  assert.equal(harness.toggles, 0, 'cancelled keyboard hold does not toggle on keyup');
+  harness.timers.fire();
+  assert.equal(harness.longPresses, 2, 'pointer long-press fires once');
+  button.dispatchEvent(pointerEvent('pointerup'));
+  button.dispatchEvent({ type: 'click' });
+  assert.equal(harness.toggles, 0, 'pointer long-press swallows trailing click');
+  button.dispatchEvent({ type: 'click' });
+  assert.equal(harness.toggles, 1, 'subsequent click toggles normally');
+  harness.detach();
+});
+
 test('detach removes listeners and clears pending timers', () => {
   const doc = createDocument();
   const button = doc.createElement('button');
@@ -586,15 +636,24 @@ test('the panel exposes the curated swatches and Kelvin presets', () => {
   assert.deepEqual(COLOR_SWATCHES.map(swatch => swatch.hex), ['#ff9f43', '#ff4d4f', '#ff6b9d', '#a855f7', '#3b82f6', '#06b6d4', '#22c55e']);
   assert.deepEqual(KELVIN_PRESETS, [2700, 3200, 4000, 5000, 6500]);
 
-  const ui = buildPanel({ on: true, controlEnabled: true, color: '#3b82f6', capabilities: { brightness: false, temp: false, color: true } });
+  const ui = buildPanel({ on: true, controlEnabled: true, brightness: 0.75, temp: 4000, color: '#3b82f6', capabilities: { brightness: true, temp: true, color: true, minTemp: 2500, maxTemp: 4500 } });
   const swatches = ui.panel.querySelectorAll('.color-swatch');
   assert.equal(swatches.length, COLOR_SWATCHES.length);
   swatches.forEach((swatch, index) => {
+    assert.equal(swatch.getAttribute('data-color'), COLOR_SWATCHES[index].hex);
     assert.equal(swatch.dataset.color, COLOR_SWATCHES[index].hex);
     assert.equal(swatch.getAttribute('aria-label'), COLOR_SWATCHES[index].name);
     const dot = swatch.querySelector('.color-dot');
     assert.equal(dot.style.backgroundColor, COLOR_SWATCHES[index].hex);
   });
+
+  const brightnessPresets = ui.panel.querySelectorAll('.light-brightness .light-preset');
+  assert.deepEqual(brightnessPresets.map(p => p.getAttribute('data-value')), ['0.25', '0.5', '0.75', '1']);
+  assert.deepEqual(brightnessPresets.map(p => p.dataset.value), ['0.25', '0.5', '0.75', '1']);
+
+  const tempPresets = ui.panel.querySelectorAll('.light-temp .light-preset');
+  assert.deepEqual(tempPresets.map(p => p.getAttribute('data-value')), ['2700', '3200', '4000']);
+  assert.deepEqual(tempPresets.map(p => p.dataset.value), ['2700', '3200', '4000']);
 });
 
 // --- Action payloads --------------------------------------------------------
