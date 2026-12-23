@@ -1,6 +1,6 @@
 import { linkOf } from '@house-control/visuals/config';
 import { haReading, haCalls, haStateTime } from './webos-ha.js';
-import { deviceLabel, validHAEntity, currentReading, refreshLinkedStates, saveCachedState } from './webos-state.js';
+import { deviceLabel, validateDeviceLink, currentReading, refreshLinkedStates, saveCachedState } from './webos-state.js';
 
 const COMMAND_TIMEOUT = 15000;
 
@@ -303,15 +303,12 @@ function sceneItems(runtime, scene, config) {
 function preflight(runtime, item) {
   const link = linkOf(item.device);
   if (!link) return;
-  const name = deviceLabel(runtime, item.section, item.device);
-  if (link.service !== 'homeassistant')
-    throw new runtime.WebOSError(`${name} uses an unsupported provider: ${link.service}.`, 'UNSUPPORTED_PROVIDER');
-  if (!validHAEntity(item.section, link.id))
-    throw new runtime.WebOSError(`${name} has an invalid Home Assistant entity: ${link.id}.`, 'INVALID_ENTITY');
+  const invalid = validateDeviceLink(runtime, item.section, item.device, link);
+  if (invalid) throw new runtime.WebOSError(invalid.error, invalid.errorCode);
   if (!runtime.foreground || !runtime.ha?.connected)
     throw new runtime.WebOSError('Connect Home Assistant before controlling real devices.', 'OFFLINE');
   if (!currentReading(runtime, item.section, item.device)?.online)
-    throw new runtime.WebOSError(`${name} is unavailable in Home Assistant.`, 'ENTITY_UNAVAILABLE');
+    throw new runtime.WebOSError(`${deviceLabel(runtime, item.section, item.device)} is unavailable in Home Assistant.`, 'ENTITY_UNAVAILABLE');
 }
 
 function runBatch(runtime, operation, items, options = {}) {
