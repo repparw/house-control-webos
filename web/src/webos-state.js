@@ -23,18 +23,30 @@ export function deviceLabel(runtime, section, device) {
   return String(runtime.home?.state?.[section]?.[device.id]?.displayName || '').trim() || device.name;
 }
 
-function deviceError(runtime, section, device, link) {
+export function validateDeviceLink(runtime, section, device, link = linkOf(device)) {
   if (!link) return null;
   const name = deviceLabel(runtime, section, device);
-  if (link.service !== 'homeassistant')
-    return `${name} uses an unsupported provider: ${link.service}.`;
-  if (!validHAEntity(section, link.id)) return `${name} has an invalid Home Assistant entity: ${link.id}.`;
+  if (link.service !== 'homeassistant') {
+    return {
+      status: 'unsupported',
+      error: `${name} uses an unsupported provider: ${link.service}.`,
+      errorCode: 'UNSUPPORTED_PROVIDER',
+    };
+  }
+  if (!validHAEntity(section, link.id)) {
+    return {
+      status: 'invalid',
+      error: `${name} has an invalid Home Assistant entity: ${link.id}.`,
+      errorCode: 'INVALID_ENTITY',
+    };
+  }
   return null;
 }
 
 function initialDeviceState(runtime, section, device) {
   const link = linkOf(device);
   const simulated = !link;
+  const invalid = validateDeviceLink(runtime, section, device, link);
   const state = section === 'lights'
     ? { on: true, brightness: .75, temp: 3000, color: null }
     : { on: false, target: 23, mode: 'cool', fan: 'auto' };
@@ -47,10 +59,10 @@ function initialDeviceState(runtime, section, device) {
     simulated,
     stale: false,
     pending: false,
-    error: deviceError(runtime, section, device, link),
-    errorCode: link && link.service !== 'homeassistant' ? 'UNSUPPORTED_PROVIDER' : link && !validHAEntity(section, link.id) ? 'INVALID_ENTITY' : null,
+    error: invalid?.error ?? null,
+    errorCode: invalid?.errorCode ?? null,
     controlEnabled: simulated,
-    status: simulated ? 'simulated' : link.service === 'homeassistant' ? 'disconnected' : 'unsupported',
+    status: simulated ? 'simulated' : invalid ? invalid.status : 'disconnected',
   };
 }
 
@@ -158,13 +170,11 @@ export function refreshDeviceState(runtime, section, device, applyAuthority) {
     state.displayName = typeof name === 'string' ? name.trim() || null : null;
     if (section === 'lights') state.capabilities = haLightCapabilities(entity);
   }
-  if (link.service !== 'homeassistant' || !validHAEntity(section, link.id)) {
-    const unsupported = link.service !== 'homeassistant';
+  const invalid = validateDeviceLink(runtime, section, device, link);
+  if (invalid) {
     Object.assign(state, {
       online: false, known: false, simulated: false, stale: false, pending: false, controlEnabled: false,
-      status: unsupported ? 'unsupported' : 'invalid',
-      error: deviceError(runtime, section, device, link),
-      errorCode: unsupported ? 'UNSUPPORTED_PROVIDER' : 'INVALID_ENTITY',
+      ...invalid,
     });
     return;
   }
