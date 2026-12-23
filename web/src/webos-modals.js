@@ -415,7 +415,6 @@ export function createModalController(deps) {
     closeModal,
     handleBack,
     openLightModal,
-    openInfo,
     openSettings,
   };
 }

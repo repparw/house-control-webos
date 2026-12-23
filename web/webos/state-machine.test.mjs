@@ -7,8 +7,8 @@
 //   offline linked devices reject commands; simulated devices stay controllable
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { createHACredentialStore } from '../src/webos-credentials.js';
+import { createFakeKeymanager } from './fake-keymanager.mjs';
 import { FakeSocket } from './fake-socket.mjs';
 
 const TOKEN = 'statemachine-sentinel-token-0000000000';
@@ -31,41 +31,6 @@ const flush = async (rounds = 20) => {
   for (let i = 0; i < rounds; i++) await new Promise(resolve => setImmediate(resolve));
 };
 
-// Keymanager3 double with real AES-GCM so the store's round-trip verification runs.
-function fakeKeymanager() {
-  let key;
-  let operation;
-  const platform = {
-    failRemoveKey: false,
-    hasKey: () => Boolean(key),
-    async request(method, { params, data }) {
-      if (method === 'generateKey') {
-        if (key) throw Object.assign(new Error(), { code: -10002 });
-        key = randomBytes(32);
-      } else if (method === 'begin') {
-        const iv = params.iv ? Buffer.from(params.iv, 'base64') : randomBytes(12);
-        operation = { iv, purpose: params.purpose[0] };
-        return { returnValue: true, handle: '7', iv: iv.toString('base64') };
-      } else if (method === 'finish') {
-        const input = Buffer.from(data, 'base64');
-        if (operation.purpose === 'encrypt') {
-          const cipher = createCipheriv('aes-256-gcm', key, operation.iv);
-          return { returnValue: true, output: Buffer.concat([cipher.update(input), cipher.final(), cipher.getAuthTag()]).toString('base64') };
-        }
-        const decipher = createDecipheriv('aes-256-gcm', key, operation.iv);
-        decipher.setAuthTag(input.subarray(-16));
-        return { returnValue: true, output: Buffer.concat([decipher.update(input.subarray(0, -16)), decipher.final()]).toString('base64') };
-      } else if (method === 'removeKey') {
-        if (platform.failRemoveKey) throw Object.assign(new Error('LG internal error'), { code: -1 });
-        if (!key) throw Object.assign(new Error(), { code: -10001 });
-        key = undefined;
-      }
-      return { returnValue: true };
-    },
-  };
-  return platform;
-}
-
 let instance = 0;
 async function freshAdapter() {
   return (await import(`../src/webos.js?state-machine=${++instance}`)).webosAPI;
@@ -85,7 +50,7 @@ async function createWorld() {
   FakeSocket.reset({
     states: [{ entity_id: 'light.linked', state: 'on', attributes: { brightness: 255 }, last_updated: new Date().toISOString() }],
   });
-  const keymanager = fakeKeymanager();
+  const keymanager = createFakeKeymanager();
   const world = {
     storage, writes, keymanager, visible: true, lastDisconnect: null,
     api: await freshAdapter(),
