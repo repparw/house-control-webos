@@ -6,6 +6,7 @@
 - **Product Owner coordinator workflow:** [`.agents/skills/product-owner/SKILL.md`](.agents/skills/product-owner/SKILL.md) when scoping, delegating, or cutting releases.
 - **Review judgment calls:** [`CODING_STANDARDS.md`](CODING_STANDARDS.md).
 - **Headless WebGL UI verification:** [`web/webos/acceptance.mjs`](web/webos/acceptance.mjs), run via `pnpm run test:acceptance` from `web/`.
+- **Luma widget offline checks:** [`integrations/luma/README.md`](integrations/luma/README.md), run via `node --test integrations/luma/demo.test.mjs` or `bash integrations/luma/test.sh /path/to/lg-luma`.
 
 ## Environment rules
 
