@@ -2,23 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { webosAPI } from '../src/webos.js';
-
-class FakeSocket {
-  static last;
-  constructor(url) {
-    this.url = url; this.readyState = 1; this.sent = []; FakeSocket.last = this;
-    queueMicrotask(() => this.emit({ type: 'auth_required' }));
-  }
-  emit(message) { this.onmessage?.({ data: JSON.stringify(message) }); }
-  send(value) {
-    const msg = JSON.parse(value); this.sent.push(msg);
-    if (msg.type === 'auth') queueMicrotask(() => this.emit({ type: 'auth_ok' }));
-    else if (msg.type === 'get_states') queueMicrotask(() => this.emit({ id: msg.id, type: 'result', success: true,
-      result: [{ entity_id: 'light.kitchen', state: 'off', attributes: { brightness: 127 } }] }));
-    else if (msg.id) queueMicrotask(() => this.emit({ id: msg.id, type: 'result', success: true, result: null }));
-  }
-  close() { this.readyState = 3; this.onclose?.(); }
-}
+import { FakeSocket } from './fake-socket.mjs';
 
 test('imported HA-linked light uses the live WebSocket and never saves credentials', async () => {
   const saved = new Map();
@@ -27,6 +11,9 @@ test('imported HA-linked light uses the live WebSocket and never saves credentia
     setItem: (key, value) => saved.set(key, value),
     removeItem: key => saved.delete(key),
   };
+  FakeSocket.reset({
+    states: [{ entity_id: 'light.kitchen', state: 'off', attributes: { brightness: 127 } }],
+  });
   globalThis.WebSocket = FakeSocket;
   const plan = JSON.parse(await readFile(new URL('../public/plans/demo-loft.json', import.meta.url)));
   globalThis.fetch = async () => ({ ok: true, json: async () => structuredClone(plan) });
