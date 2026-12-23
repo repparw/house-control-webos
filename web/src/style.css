@@ -519,9 +519,23 @@ header {
   height: 1rem;
 }
 
-.orbit-button.active {
-  background: #dce9ff;
-  color: #122037;
+.orbit-button.active,
+.scene-button.active {
+  background: var(--fbg);
+  border-color: var(--fbg);
+  color: var(--fink);
+  box-shadow: inset 0 0 0 2px var(--fbg), inset 0 0 0 4px var(--fink);
+}
+
+.orbit-button.active svg,
+.scene-button.active svg {
+  color: var(--fink);
+}
+
+.scene-button.active:focus-visible,
+.orbit-button.active:focus-visible {
+  outline: 2px solid var(--fbg);
+  outline-offset: 3px;
 }
 
 /* Wrap to the 3D stage, which can be narrow even on a landscape screen. */
@@ -996,16 +1010,6 @@ header {
 .scene-button svg {
   width: 1.6rem;
   height: 1.6rem;
-}
-
-.scene-button.active {
-  background: var(--warm-bg);
-  border-color: var(--warm);
-  color: var(--text);
-}
-
-.scene-button.active svg {
-  color: var(--warm);
 }
 
 :is(.sync-button, .orbit-button, .all-off, .step, .power, .scene-button, .secondary, .light-preset, .light-adjust, .color-swatch):not(.active, [aria-pressed="true"]):is(:hover, :active) {

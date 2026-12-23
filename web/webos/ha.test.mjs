@@ -1,30 +1,16 @@
-import { test } from 'node:test';
+import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { HAConnection, haURL, haReading, haCalls, haLightCapabilities } from '../src/webos-ha.js';
+import { FakeSocket } from './fake-socket.mjs';
 
-class FakeSocket {
-  static last;
-  constructor(url) {
-    this.url = url; this.readyState = 1; this.sent = [];
-    FakeSocket.last = this;
-    queueMicrotask(() => this.emit({ type: 'auth_required' }));
-  }
-  emit(message) { this.onmessage?.({ data: JSON.stringify(message) }); }
-  send(text) {
-    const msg = JSON.parse(text);
-    this.sent.push(msg);
-    if (msg.type === 'auth') queueMicrotask(() => this.emit({ type: 'auth_ok' }));
-    else if (msg.type === 'get_states') queueMicrotask(() => this.emit({
-      id: msg.id, type: 'result', success: true, result: [
-        { entity_id: 'light.kitchen', state: 'on', attributes: { brightness: 128 } },
-        { entity_id: 'switch.plug', state: 'off', attributes: {} },
-      ],
-    }));
-    else if (msg.type === 'subscribe_events') queueMicrotask(() => this.emit({ id: msg.id, type: 'result', success: true, result: null }));
-    else if (msg.type === 'call_service') queueMicrotask(() => this.emit({ id: msg.id, type: 'result', success: true, result: null }));
-  }
-  close() { this.readyState = 3; this.onclose?.(); }
-}
+beforeEach(() => {
+  FakeSocket.reset({
+    states: [
+      { entity_id: 'light.kitchen', state: 'on', attributes: { brightness: 128 } },
+      { entity_id: 'switch.plug', state: 'off', attributes: {} },
+    ],
+  });
+});
 
 test('only local HTTP and arbitrary HTTPS URLs are allowed', () => {
   assert.equal(haURL('192.168.0.20'), 'http://192.168.0.20:8123');

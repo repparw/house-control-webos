@@ -28,6 +28,9 @@ export const COLOR_SWATCHES = [
 
 export const KELVIN_PRESETS = [2700, 3200, 4000, 5000, 6500];
 
+/** @param {{ key?: string, keyCode?: number }} event */
+const isEnterKey = (event) => event.key === 'Enter' || event.keyCode === 13;
+
 /**
  * True when a repeated OK/Space keydown belongs to a device control button. Those repeats
  * must be dropped before they reach the button's click activation.
@@ -36,7 +39,7 @@ export const KELVIN_PRESETS = [2700, 3200, 4000, 5000, 6500];
  */
 export function shouldIgnoreDeviceRepeat(event) {
   if (!event?.repeat) return false;
-  if (event.key !== 'Enter' && event.key !== ' ' && event.keyCode !== 13) return false;
+  if (!isEnterKey(event) && event.key !== ' ') return false;
   const candidates = /** @type {Array<any>} */ ([event.target, globalThis.document?.activeElement]);
   return candidates.some(candidate => typeof candidate?.matches === 'function' && candidate.matches(DEVICE_CONTROL_SELECTOR));
 }
@@ -70,10 +73,11 @@ export function attachLightRowInput(button, options = {}) {
     clearTimer = clearTimeout,
   } = options;
 
-  let holdActive = false;
+  /** @type {any} */
   let holdTimer = null;
+  /** @type {'key' | 'pointer' | null} */
+  let holdSource = null;
   let longPressed = false;
-  let pointerTimer = null;
   let suppressNextClick = false;
 
   const cancelHold = () => {
@@ -81,26 +85,31 @@ export function attachLightRowInput(button, options = {}) {
       clearTimer(holdTimer);
       holdTimer = null;
     }
-    holdActive = false;
+    holdSource = null;
     longPressed = false;
   };
-  const cancelPointerHold = () => {
-    if (pointerTimer !== null) {
-      clearTimer(pointerTimer);
-      pointerTimer = null;
-    }
-  };
-  const cancelAll = () => {
+
+  /** @param {'key' | 'pointer'} source */
+  const startHold = (source) => {
     cancelHold();
-    cancelPointerHold();
+    holdSource = source;
+    holdTimer = setTimer(() => {
+      holdTimer = null;
+      if (holdSource !== source) return;
+      if (source === 'pointer') holdSource = null;
+      if (button.disabled) return;
+      if (source === 'pointer') suppressNextClick = true;
+      else longPressed = true;
+      onLongPress();
+    }, longPressMs);
   };
 
   const onKeyDown = (event) => {
     if (isBackKey(event)) {
-      cancelAll();
+      cancelHold();
       return;
     }
-    const enter = event.key === 'Enter' || event.keyCode === 13;
+    const enter = isEnterKey(event);
     const space = event.key === ' ';
     if (!enter && !space) return;
     if (enter && isOrbiting()) {
@@ -113,40 +122,29 @@ export function attachLightRowInput(button, options = {}) {
     }
     if (!enter) return; // Space activates through the native click on keyup.
     event.preventDefault();
-    if (holdActive) return;
-    holdActive = true;
-    longPressed = false;
-    holdTimer = setTimer(() => {
-      holdTimer = null;
-      if (!holdActive || button.disabled) return;
-      longPressed = true;
-      onLongPress();
-    }, longPressMs);
+    if (holdSource === 'key') return;
+    startHold('key');
   };
 
   const onKeyUp = (event) => {
-    const enter = event.key === 'Enter' || event.keyCode === 13;
-    if (!enter || !holdActive) return;
+    if (!isEnterKey(event) || holdSource !== 'key') return;
     const wasLongPressed = longPressed;
     cancelHold();
     if (!wasLongPressed && !button.disabled) onToggle();
   };
 
-  const onBlur = () => cancelAll();
+  const onBlur = () => cancelHold();
 
   const onPointerDown = (event) => {
     if (event.isPrimary === false) return;
     if (event.button != null && event.button !== 0) return;
     if (button.disabled) return;
-    cancelPointerHold();
-    pointerTimer = setTimer(() => {
-      pointerTimer = null;
-      suppressNextClick = true;
-      onLongPress();
-    }, longPressMs);
+    startHold('pointer');
   };
 
-  const onPointerEnd = () => cancelPointerHold();
+  const onPointerEnd = () => {
+    if (holdSource === 'pointer') cancelHold();
+  };
 
   const onClick = () => {
     if (suppressNextClick) {
@@ -167,7 +165,7 @@ export function attachLightRowInput(button, options = {}) {
   for (const [event, handler] of listeners) button.addEventListener(event, handler);
 
   return function detach() {
-    cancelAll();
+    cancelHold();
     suppressNextClick = false;
     for (const [event, handler] of listeners) button.removeEventListener(event, handler);
   };
@@ -289,7 +287,6 @@ export function createLightControlsPanel(options = /** @type {LightPanelOptions}
     for (const value of values) {
       const text = format(value);
       const preset = lightButton(doc, 'light-preset', `Set ${subject} ${text}`);
-      preset.dataset.value = String(value);
       preset.setAttribute('data-value', String(value));
       preset.append(el('span', '', text, doc));
       preset.addEventListener('click', () => onSelect(value));
@@ -359,7 +356,6 @@ export function createLightControlsPanel(options = /** @type {LightPanelOptions}
     const row = el('div', 'color-swatches', undefined, doc);
     for (const swatch of COLOR_SWATCHES) {
       const button = lightButton(doc, 'color-swatch', swatch.name);
-      button.dataset.color = swatch.hex;
       button.setAttribute('data-color', swatch.hex);
       button.setAttribute('aria-pressed', 'false');
       const dot = el('span', 'color-dot', undefined, doc);

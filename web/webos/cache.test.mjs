@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { normalize } from '@house-control/visuals/config';
 import { fingerprint, restoreDeviceStates, restoreCachedState, serializeStateCache, snapshotDeviceState, deviceStateChanged, createStateCache } from '../src/webos-cache.js';
 import { makeHome, restoreCachedState as restoreRuntimeCachedState, STATE_KEY as RUNTIME_STATE_KEY } from '../src/webos-state.js';
+import { FakeSocket } from './fake-socket.mjs';
 
 const STATE_KEY = 'house-control:webos:state:v1';
 const demoLoftPlan = JSON.parse(await readFile(new URL('../public/plans/demo-loft.json', import.meta.url), 'utf8'));
@@ -12,36 +13,6 @@ function linkedDemoPlan() {
   const plan = structuredClone(demoLoftPlan);
   plan.lights[0].link = { service: 'homeassistant', id: 'light.loft_main' };
   return plan;
-}
-
-class FakeSocket {
-  static instances = [];
-  static states = [];
-  constructor() {
-    this.readyState = 1;
-    FakeSocket.instances.push(this);
-    queueMicrotask(() => this.emit({ type: 'auth_required' }));
-  }
-  emit(msg) { this.onmessage?.({ data: JSON.stringify(msg) }); }
-  send(raw) {
-    const msg = JSON.parse(raw);
-    if (msg.type === 'auth') queueMicrotask(() => this.emit({ type: 'auth_ok' }));
-    else if (msg.type === 'subscribe_events') {
-      this.subId = msg.id;
-      queueMicrotask(() => this.emit({ id: msg.id, type: 'result', success: true, result: null }));
-    } else if (msg.type === 'get_states') {
-      queueMicrotask(() => this.emit({ id: msg.id, type: 'result', success: true, result: structuredClone(FakeSocket.states) }));
-    } else if (msg.type === 'call_service') {
-      queueMicrotask(() => this.emit({ id: msg.id, type: 'result', success: true, result: null }));
-    }
-  }
-  emitState(entityId, state, attributes = {}) {
-    this.emit({
-      type: 'event', id: this.subId,
-      event: { event_type: 'state_changed', data: { entity_id: entityId, new_state: { entity_id: entityId, state, attributes, last_updated: new Date().toISOString() } } },
-    });
-  }
-  close() { this.readyState = 3; this.onclose?.(); }
 }
 
 let seq = 0;
@@ -63,8 +34,9 @@ async function withAdapter(fn) {
   globalThis.window = /** @type {any} */ (win);
   globalThis.WebSocket = /** @type {any} */ (FakeSocket);
   globalThis.fetch = /** @type {any} */ (async () => ({ ok: true, json: async () => structuredClone(demoLoftPlan) }));
-  FakeSocket.instances = [];
-  FakeSocket.states = [{ entity_id: 'light.loft_main', state: 'off', attributes: { friendly_name: 'Main Loft', supported_color_modes: ['brightness'], brightness: 100 }, last_updated: new Date().toISOString() }];
+  FakeSocket.reset({
+    states: [{ entity_id: 'light.loft_main', state: 'off', attributes: { friendly_name: 'Main Loft', supported_color_modes: ['brightness'], brightness: 100 }, last_updated: new Date().toISOString() }],
+  });
 
   const plan = linkedDemoPlan();
   const webosAPI = await loadWebos();
@@ -131,14 +103,14 @@ test('serializeStateCache and restoreCachedState support compact v2, pending aut
 test('unrelated/unchanged HA frames skip work and linked bursts debounce into 1 compact v2 write', async () => {
   await withAdapter(async env => {
     for (let i = 0; i < 100; i++) env.socket.emitState('sensor.power_usage', String(200 + i));
-    env.socket.emitState('light.loft_main', 'off', { friendly_name: 'Main Loft', supported_color_modes: ['brightness'], brightness: 100 });
+    env.socket.emitState('light.loft_main', 'off', { attributes: { friendly_name: 'Main Loft', supported_color_modes: ['brightness'], brightness: 100 } });
     await flushMicrotasks();
     mock.timers.tick(1000);
     assert.equal(env.writes.filter(w => w.key === STATE_KEY).length, 0);
     assert.equal(env.changeEvents, 0);
 
     for (let i = 1; i <= 20; i++) {
-      env.socket.emitState('light.loft_main', 'on', { friendly_name: 'Main Loft', supported_color_modes: ['brightness'], brightness: Math.min(255, i * 12) });
+      env.socket.emitState('light.loft_main', 'on', { attributes: { friendly_name: 'Main Loft', supported_color_modes: ['brightness'], brightness: Math.min(255, i * 12) } });
       await flushMicrotasks();
       mock.timers.tick(20);
     }
@@ -167,7 +139,7 @@ test('connect emits once, pagehide flushes pending state for reload, and /api/de
 
     // Pending linked update flushes synchronously on pagehide and restores on fresh boot.
     writes.length = 0;
-    FakeSocket.instances.at(-1).emitState('light.loft_main', 'on', { friendly_name: 'Main Loft' });
+    FakeSocket.last.emitState('light.loft_main', 'on', { attributes: { friendly_name: 'Main Loft' } });
     await flushMicrotasks();
     assert.equal(writes.filter(w => w.key === STATE_KEY).length, 0);
     win.dispatchEvent(new Event('pagehide'));

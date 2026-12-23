@@ -64,12 +64,26 @@ async function measureBorderContrast(locator) {
       borderWidth: style.borderTopWidth,
       borderStyle: style.borderTopStyle,
       borderColor: style.borderTopColor,
+      fillBg,
       color: style.color,
       vsParent: ratio(borderRendered, parentBg),
       vsFill: ratio(borderRendered, fillBg),
       textVsBg: textRendered ? ratio(textRendered, fillBg) : 0,
     };
   });
+}
+
+function contrastRatio(c1, c2) {
+  const luminance = ({ r, g, b }) => {
+    const lin = (c) => {
+      const s = c / 255;
+      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  };
+  const l1 = luminance(c1);
+  const l2 = luminance(c2);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
 test('applies semantic non-text contrast tokens in OLED Dark and Light themes', async ({ page }) => {
@@ -211,6 +225,55 @@ for (const theme of [
     await unselectedTab.focus();
     await expect(unselectedTab).toHaveCSS('background-color', theme.focusBg);
     await expect(unselectedTab).toHaveCSS('color', theme.focusColor);
+
+    // 2b. Active .scene-button and .orbit-button use inverted colors (>= 3.0:1 vs inactive fill),
+    // a non-color inset ring, zero bounding-box layout shift, and a visible :focus-visible outline.
+    await page.evaluate(() => document.activeElement?.blur());
+    const sceneLabel = await page.locator('.scene-button:not(.active)').first().getAttribute('aria-label');
+    for (const [label, locator, reset] of [
+      ['.scene-button', page.locator(`.scene-button[aria-label="${sceneLabel}"]`), false],
+      ['.orbit-button', page.locator('.orbit-button'), true],
+    ]) {
+      await expect(locator).toBeVisible();
+      const beforeMeasure = await measureBorderContrast(locator);
+      const beforeBox = await locator.boundingBox();
+
+      await locator.click();
+      await expect(locator).toHaveClass(/\bactive\b/);
+      await expect(locator).toHaveAttribute('aria-pressed', 'true');
+      await page.evaluate(() => document.activeElement?.blur());
+
+      const afterBox = await locator.boundingBox();
+      expect(Math.abs(afterBox.width - beforeBox.width), `${theme.name} ${label} active width shift`).toBeLessThan(0.05);
+      expect(Math.abs(afterBox.height - beforeBox.height), `${theme.name} ${label} active height shift`).toBeLessThan(0.05);
+
+      await expect(locator).toHaveCSS('background-color', theme.focusBg);
+      await expect(locator).toHaveCSS('color', theme.focusColor);
+      await expect(locator).toHaveCSS('border-top-color', theme.focusBg);
+      await expect(locator.locator('svg')).toHaveCSS('color', theme.focusColor);
+
+      const afterMeasure = await measureBorderContrast(locator);
+      expect(
+        contrastRatio(afterMeasure.fillBg, beforeMeasure.fillBg),
+        `${theme.name} ${label} active-to-inactive fill contrast`,
+      ).toBeGreaterThanOrEqual(3.0);
+
+      const boxShadow = await locator.evaluate((el) => getComputedStyle(el).boxShadow);
+      expect(boxShadow, `${theme.name} ${label} active inset ring`).toContain('inset');
+
+      // Keyboard :focus-visible remains distinct on active buttons even under reduced motion.
+      await page.keyboard.press('Tab');
+      await locator.focus();
+      await expect(locator).toHaveCSS('outline-style', 'solid');
+      await expect(locator).toHaveCSS('outline-width', '2px');
+      await expect(locator).toHaveCSS('outline-color', theme.focusBg);
+      await expect(locator).toHaveCSS('outline-offset', '3px');
+
+      if (reset) {
+        await locator.click();
+        await expect(locator).toHaveAttribute('aria-pressed', 'false');
+      }
+    }
 
     // 3. Climate .step and off-state .power borders (>= 3.0:1 vs parent container).
     await page.locator('.room-tab').first().click();
