@@ -55,7 +55,7 @@ function numericEqual(a, b, tolerance = .01) {
   return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= tolerance;
 }
 
-export function fieldMatches(key, actual, expected) {
+function fieldMatches(key, actual, expected) {
   if (key === 'color') {
     return expected === null || String(actual || '').toLowerCase() === String(expected).toLowerCase();
   }
@@ -69,13 +69,13 @@ function deviceKind(section) {
   return section === 'lights' ? 'light' : 'ac';
 }
 
-export function valuesMatch(section, reading, patch) {
+function valuesMatch(section, reading, patch) {
   if (!reading?.online) return false;
   const actual = reading[deviceKind(section)] || {};
   return Object.entries(patch).every(([key, expected]) => fieldMatches(key, actual[key], expected));
 }
 
-export function linkedDiff(runtime, section, device, patch) {
+function linkedDiff(runtime, section, device, patch) {
   const reading = currentReading(runtime, section, device);
   if (!reading?.online) throw new runtime.WebOSError(`${deviceLabel(runtime, section, device)} is unavailable in Home Assistant.`, 'ENTITY_UNAVAILABLE');
   /** @type {Record<string, any>} */

@@ -1,7 +1,7 @@
 import { normalize, linkOf } from '@house-control/visuals/config';
 
-export const LIGHT_STATE_KEYS = ['on', 'brightness', 'temp', 'color', 'capabilities'];
-export const AC_STATE_KEYS = ['on', 'target', 'mode', 'fan', 'roomTemp'];
+const LIGHT_STATE_KEYS = ['on', 'brightness', 'temp', 'color', 'capabilities'];
+const AC_STATE_KEYS = ['on', 'target', 'mode', 'fan', 'roomTemp'];
 
 /** @param {unknown} value */
 export function fingerprint(value) {
@@ -59,7 +59,7 @@ export function deviceStateChanged(before, after) {
  * @param {Record<string, any> | null | undefined} source
  * @param {string[]} keys
  */
-export function copyStateFields(target, source, keys) {
+function copyStateFields(target, source, keys) {
   if (!source) return;
   for (const key of keys) {
     if (Object.hasOwn(source, key) && source[key] !== undefined) target[key] = structuredClone(source[key]);
