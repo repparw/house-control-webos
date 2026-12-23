@@ -95,3 +95,43 @@ test('Light controls modal traps Tab focus and restores light row focus on Back'
   await expectAppInteractive(page);
   expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe(lightLabel);
 });
+
+test('Settings confirmation errors populate polite status region after panel re-mounts', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#status')).toHaveText('Demo · no real devices');
+  await page.evaluate(() => localStorage.setItem('house-control-ha-encrypted-v1', '{}'));
+  await openSettings(page);
+
+  const status = page.locator('.sync-panel > [role="status"]');
+  await expect(status).toHaveAttribute('aria-live', 'polite');
+  await expect(status).toHaveAttribute('aria-atomic', 'true');
+
+  await page.getByRole('button', { name: 'Reset bundled demo' }).click();
+  await expect(page.locator('#webos-confirm-description')).toBeVisible();
+
+  const timeline = page.evaluate(() => new Promise((resolve) => {
+    const dialog = document.querySelector('.modal-backdrop');
+    const events = [];
+    const observer = new MutationObserver(() => {
+      const msg = dialog?.querySelector('.sync-panel > [role="status"]');
+      if (msg) {
+        const text = msg.textContent || '';
+        if (!events.length || events[events.length - 1].text !== text) {
+          events.push({ connected: msg.isConnected, text });
+        }
+        if (text) {
+          observer.disconnect();
+          resolve(events);
+        }
+      }
+    });
+    observer.observe(dialog, { childList: true, characterData: true, subtree: true });
+  }));
+
+  await page.getByRole('button', { name: 'Reset bundled demo' }).click();
+  await expect(status).toHaveText('Protected Home Assistant storage is unavailable.');
+  expect(await timeline).toEqual([
+    { connected: true, text: '' },
+    { connected: true, text: 'Protected Home Assistant storage is unavailable.' },
+  ]);
+});

@@ -152,10 +152,12 @@ function renderDevices() {
   }
 }
 function update() {
-  if (!config || !$('#status')) return;
+  const statusEl = $('#status');
+  if (!config || !statusEl) return;
   const on = Object.values(store.state.lights).filter(s => s.on).length;
+  const statusText = bundle?.connection ? bundle.connection.label : 'Demo · no real devices';
+  if (statusEl.textContent !== statusText) statusEl.textContent = statusText;
   if (bundle?.connection) {
-    $('#status').textContent = bundle.connection.label;
     const settings = bundle.connection.connected || bundle.connection.reconnecting;
     const control = $('.sync-button');
     const label = settings ? 'Settings' : 'Sync & connect';
@@ -163,10 +165,8 @@ function update() {
       control.setAttribute('aria-label', label);
       control.replaceChildren(icon(settings ? 'Settings2' : 'Smartphone'), el('span', '', label));
     }
-  } else {
-    $('#status').textContent = 'Demo · no real devices';
   }
-  $('#status').classList.toggle('offline', !online);
+  statusEl.classList.toggle('offline', !online);
   const acOn = Object.values(store.state.acs).filter(s => s.on).length;
   const sceneName = config.scenes.find(s => s.id === store.state.scene)?.name;
   const parts = [on ? `${on} of ${config.lights.length} lights on` : 'All lights off'];
@@ -227,7 +227,7 @@ function disposeWorld() {
   world?.dispose();
   world = null;
 }
-async function mountWorld(canvas, stage, currentConfig) {
+async function mountWorld(canvas, fallback, currentConfig) {
   const mountId = ++worldMountId;
   try {
     const { createWorld } = await loadWorldModule();
@@ -244,8 +244,8 @@ async function mountWorld(canvas, stage, currentConfig) {
     worldStatsTimer = setTimeout(() => console.info('TV_RENDER_STATS', JSON.stringify(world?.stats())), 6000);
     resizeObserver?.disconnect(); resizeObserver = new ResizeObserver(() => world?.resize()); resizeObserver.observe(canvas);
   } catch (error) {
-    if (mountId !== worldMountId || !stage.isConnected) return;
-    stage.append(el('div', 'render-error', '3D is unavailable on this device. You can still use the controls on the right.'));
+    if (mountId !== worldMountId || !fallback.isConnected) return;
+    fallback.replaceChildren(el('div', 'render-error', '3D is unavailable on this device. You can still use the controls on the right.'));
     console.error(error);
   }
 }
@@ -270,6 +270,9 @@ function render() {
   const title = el('h1', '', 'Whole home'); title.id = 'room-title';
   const summary = el('p', 'summary'); summary.id = 'summary';
   const status = el('p'); status.id = 'status';
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+  status.setAttribute('aria-atomic', 'true');
   caption.append(title, summary, status);
   const canvas = el('canvas'); canvas.id = 'world'; canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'Interactive 3D home model');
   const stageControls = el('div', 'stage-controls');
@@ -288,8 +291,12 @@ function render() {
     cameraButton('Reset view', 'RefreshCw', resetCameraView),
   );
   stageControls.append(orbit, cameraControls);
+  const renderFallback = el('div');
+  renderFallback.setAttribute('role', 'status');
+  renderFallback.setAttribute('aria-live', 'polite');
+  renderFallback.setAttribute('aria-atomic', 'true');
   orbiting = false; setCameraZoom(1, false);
-  stage.append(canvas, caption, stageControls);
+  stage.append(canvas, caption, stageControls, renderFallback);
   const aside = el('aside', 'controls'); aside.setAttribute('aria-labelledby', 'controls-heading'); const heading = el('div', 'controls-heading'); const controlsTitle = el('h2', '', 'Devices'); controlsTitle.id = 'controls-heading'; const count = el('span'); count.id = 'device-count'; heading.append(controlsTitle, count);
   const off = button('Lights off', 'Power', () => command({ kind: room === 'all' ? 'allLights' : 'room', ...(room === 'all' ? {} : { id: room }), on: false }), 'all-off'); off.id = 'all-off';
   const filters = el('div', 'device-filters');
@@ -308,7 +315,7 @@ function render() {
   renderDevices(); update(); tickClock();
   requestAnimationFrame(() => /** @type {HTMLElement | null} */ (tabs.querySelector('button'))?.focus({ preventScroll: true }));
   window.__houseTV = { get config() { return config; }, get state() { return store.state; }, get online() { return online; }, get world() { return world; }, command, selectRoom };
-  mountWorld(canvas, stage, config);
+  mountWorld(canvas, renderFallback, config);
 }
 let appearanceMode = getAppearanceMode();
 function syncAppearance(instant = false) { applyAppearance({ mode: appearanceMode, world, instant }); }
