@@ -9,6 +9,7 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHACredentialStore } from '../src/webos-credentials.js';
 import { createFakeKeymanager } from './fake-keymanager.mjs';
+import { FakeSocket } from './fake-socket.mjs';
 
 const TOKEN = 'statemachine-sentinel-token-0000000000';
 const RECORD = 'house-control-ha-encrypted-v1';
@@ -30,36 +31,6 @@ const flush = async (rounds = 20) => {
   for (let i = 0; i < rounds; i++) await new Promise(resolve => setImmediate(resolve));
 };
 
-// Home Assistant server double. `mode` decides how new sockets behave.
-class FakeSocket {
-  static mode = 'ok'; // ok | reject | down | hang
-  static all = [];
-  constructor(url) {
-    this.url = url;
-    this.readyState = 1;
-    FakeSocket.all.push(this);
-    const mode = FakeSocket.mode;
-    if (mode === 'down') queueMicrotask(() => { this.onerror?.(); this.close(); });
-    else if (mode !== 'hang') queueMicrotask(() => this.emit({ type: 'auth_required' }));
-    this.mode = mode;
-  }
-  static open() { return FakeSocket.all.filter(socket => socket.readyState === 1); }
-  emit(message) { if (this.readyState === 1) this.onmessage?.({ data: JSON.stringify(message) }); }
-  send(text) {
-    const message = JSON.parse(text);
-    const reply = result => queueMicrotask(() => this.emit({ id: message.id, type: 'result', success: true, result }));
-    if (message.type === 'auth') queueMicrotask(() => this.emit({ type: this.mode === 'reject' ? 'auth_invalid' : 'auth_ok' }));
-    else if (message.type === 'subscribe_events') reply(null);
-    else if (message.type === 'get_states') reply([{ entity_id: 'light.linked', state: 'on', attributes: { brightness: 255 }, last_updated: new Date().toISOString() }]);
-    else reply(null);
-  }
-  close() {
-    if (this.readyState === 3) return;
-    this.readyState = 3;
-    this.onclose?.();
-  }
-}
-
 let instance = 0;
 async function freshAdapter() {
   return (await import(`../src/webos.js?state-machine=${++instance}`)).webosAPI;
@@ -76,8 +47,9 @@ async function createWorld() {
   };
   globalThis.WebSocket = FakeSocket;
   globalThis.fetch = async () => ({ ok: true, json: async () => plan('Bundled demo') });
-  FakeSocket.mode = 'ok';
-  FakeSocket.all = [];
+  FakeSocket.reset({
+    states: [{ entity_id: 'light.linked', state: 'on', attributes: { brightness: 255 }, last_updated: new Date().toISOString() }],
+  });
   const keymanager = createFakeKeymanager();
   const world = {
     storage, writes, keymanager, visible: true, lastDisconnect: null,

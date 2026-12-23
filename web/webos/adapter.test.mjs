@@ -1,6 +1,7 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { webosAPI } from '../src/webos.js';
+import { FakeSocket } from './fake-socket.mjs';
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -43,63 +44,6 @@ function labeledState(attributes = { friendly_name: 'Pieza' }) {
   };
 }
 
-class FakeSocket {
-  static instances = [];
-  static states = [];
-  static failEntities = new Set();
-  static snapshotTime = new Date().toISOString();
-
-  constructor(url) {
-    this.url = url;
-    this.readyState = 1;
-    this.sent = [];
-    this.closed = false;
-    FakeSocket.instances.push(this);
-    queueMicrotask(() => this.emit({ type: 'auth_required' }));
-  }
-
-  emit(message) { this.onmessage?.({ data: JSON.stringify(message) }); }
-
-  send(value) {
-    const message = JSON.parse(value);
-    this.sent.push(message);
-    if (message.type === 'auth') queueMicrotask(() => this.emit({ type: 'auth_ok' }));
-    else if (message.type === 'subscribe_events') {
-      this.subscriptionId = message.id;
-      queueMicrotask(() => this.emit({ id: message.id, type: 'result', success: true, result: null }));
-    } else if (message.type === 'get_states') {
-      queueMicrotask(() => this.emit({ id: message.id, type: 'result', success: true, result: structuredClone(FakeSocket.states) }));
-    } else if (message.type === 'call_service') {
-      const entityId = message.service_data?.entity_id;
-      queueMicrotask(() => this.emit(entityId && FakeSocket.failEntities.has(entityId)
-        ? { id: message.id, type: 'result', success: false, error: { message: 'The entity rejected the command.' } }
-        : { id: message.id, type: 'result', success: true, result: null }));
-    }
-  }
-
-  emitState(entityId, state, timestamp = new Date().toISOString(), attributes = null) {
-    const current = FakeSocket.states.find(item => item.entity_id === entityId);
-    this.emit({
-      type: 'event',
-      id: this.subscriptionId,
-      event: {
-        event_type: 'state_changed',
-        data: {
-          entity_id: entityId,
-          new_state: { entity_id: entityId, state, attributes: structuredClone(attributes ?? current?.attributes ?? {}), last_updated: timestamp },
-        },
-      },
-    });
-  }
-
-  close() {
-    if (this.closed) return;
-    this.closed = true;
-    this.readyState = 3;
-    this.onclose?.();
-  }
-}
-
 function useStorage() {
   const saved = new Map();
   globalThis.localStorage = {
@@ -116,10 +60,7 @@ async function install(planValue = plan(), states = [
   useStorage();
   globalThis.WebSocket = FakeSocket;
   globalThis.fetch = async () => ({ ok: true, json: async () => structuredClone(planValue) });
-  FakeSocket.instances = [];
-  FakeSocket.states = structuredClone(states);
-  FakeSocket.failEntities = new Set();
-  FakeSocket.snapshotTime = new Date().toISOString();
+  FakeSocket.reset({ states });
   await webosAPI('/api/home');
   await webosAPI('/api/import', { plan: planValue, confirm: true });
 }
@@ -235,7 +176,7 @@ test('a newer command is not overwritten by an older state event', async () => {
 
   await webosAPI('/api/action', { kind: 'light', id: 'ha', on: true });
   await webosAPI('/api/action', { kind: 'light', id: 'ha', on: false });
-  socket.emitState('light.ha', 'on', new Date(Date.now() - 2000).toISOString());
+  socket.emitState('light.ha', 'on', { timestamp: new Date(Date.now() - 2000).toISOString() });
   await tick();
   let current = await webosAPI('/api/home');
   assert.equal(current.state.lights.ha.on, false);
@@ -440,14 +381,16 @@ test('linked climate, AC sensor, and light events update affected devices and re
   const socket = FakeSocket.instances[0];
   assert.equal((await webosAPI('/api/home')).state.acs.ac1.roomTemp, 23.5);
 
-  socket.emitState('sensor.living_temp', '21.8', new Date(Date.now() + 1000).toISOString());
+  socket.emitState('sensor.living_temp', '21.8', { timestamp: new Date(Date.now() + 1000).toISOString() });
   await tick();
   assert.equal((await webosAPI('/api/home')).state.acs.ac1.roomTemp, 21.8);
 
   await webosAPI('/api/action', { kind: 'acTarget', id: 'ac1', target: 20 });
   assert.equal((await webosAPI('/api/home')).state.acs.ac1.pending, true);
-  socket.emitState('climate.living', 'cool', new Date(Date.now() + 2000).toISOString(),
-    { friendly_name: 'Living AC', temperature: 20, current_temperature: 25, hvac_modes: ['off', 'cool'] });
+  socket.emitState('climate.living', 'cool', {
+    timestamp: new Date(Date.now() + 2000).toISOString(),
+    attributes: { friendly_name: 'Living AC', temperature: 20, current_temperature: 25, hvac_modes: ['off', 'cool'] },
+  });
   await tick();
   let current = await webosAPI('/api/home');
   assert.equal(current.state.acs.ac1.pending, false);
@@ -455,7 +398,7 @@ test('linked climate, AC sensor, and light events update affected devices and re
   assert.equal(current.state.acs.ac1.roomTemp, 21.8);
 
   await webosAPI('/api/action', { kind: 'light', id: 'ha', on: true });
-  socket.emitState('light.ha', 'on', new Date(Date.now() + 3000).toISOString());
+  socket.emitState('light.ha', 'on', { timestamp: new Date(Date.now() + 3000).toISOString() });
   await tick();
   current = await webosAPI('/api/home');
   assert.equal(current.state.lights.ha.on, true);
