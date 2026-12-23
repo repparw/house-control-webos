@@ -1,6 +1,6 @@
 import './style.css';
 import { createHACredentialStore } from './webos-credentials.js';
-import { createElement, House, Settings2, SlidersHorizontal, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Lightbulb, Power, Minus, Plus, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Info, HandHeart } from 'lucide';
+import { createElement, House, Settings2, SlidersHorizontal, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Lightbulb, Power, Minus, Plus, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Info, HandHeart } from 'lucide';
 import { normalize } from '@house-control/visuals/config';
 import { api } from './api.js';
 import { applyAppearance, getAppearanceMode, setAppearanceMode } from './webos-theme.js';
@@ -13,7 +13,7 @@ import { TV_RENDERER_OPTIONS } from './vendor/three/tv.js';
 const credentials = createHACredentialStore();
 const app = /** @type {HTMLElement} */ (document.querySelector('#app'));
 const $ = (s) => document.querySelector(s);
-const icons = { House, Settings2, SlidersHorizontal, Lightbulb, Power, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Wifi, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Minus, Plus, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Info, HandHeart };
+const icons = { House, Settings2, SlidersHorizontal, Lightbulb, Power, Snowflake, Sun, Moon, Sofa, Film, DoorOpen, Rotate3d, Check, ArrowLeft, Smartphone, RefreshCw, Minus, Plus, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Info, HandHeart };
 function icon(name, size = 24) { return createElement(icons[name] || House, { width: size, height: size, 'stroke-width': 1.65, 'aria-hidden': 'true', focusable: 'false' }); }
 function button(label, name, action, cls = '') {
   const b = el('button', cls); b.type = 'button'; b.setAttribute('aria-label', label);
