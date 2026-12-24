@@ -64,10 +64,15 @@ async function measureBorderContrast(locator) {
       borderWidth: style.borderTopWidth,
       borderStyle: style.borderTopStyle,
       borderColor: style.borderTopColor,
+      outlineColor: style.outlineColor,
       fillBg,
+      parentBg,
       color: style.color,
       vsParent: ratio(borderRendered, parentBg),
       vsFill: ratio(borderRendered, fillBg),
+      outlineVsParent: parseColor(style.outlineColor)
+        ? ratio(composite(parseColor(style.outlineColor), parentBg), parentBg)
+        : 0,
       textVsBg: textRendered ? ratio(textRendered, fillBg) : 0,
     };
   });
@@ -169,6 +174,19 @@ for (const theme of [
       await page.getByRole('button', { name: 'Back' }).click();
     }
 
+    const expectSolidFocusOutline = async (locator, label) => {
+      await page.keyboard.press('Tab');
+      await locator.focus();
+      await expect(locator).toHaveCSS('outline-style', 'solid');
+      await expect(locator).toHaveCSS('outline-width', '2px');
+      await expect(locator).toHaveCSS('outline-color', theme.focusBg);
+      await expect(locator).toHaveCSS('outline-offset', '3px');
+      expect(
+        (await measureBorderContrast(locator)).outlineVsParent,
+        `${theme.name} ${label} outline contrast`,
+      ).toBeGreaterThanOrEqual(3.0);
+    };
+
     // 1. Bordered controls on the main dashboard (>= 3.0:1 vs composited CSS ancestor background;
     // for .orbit-button this measures against the stage/body CSS background, not arbitrary WebGL frames).
     for (const selector of [
@@ -262,12 +280,7 @@ for (const theme of [
       expect(boxShadow, `${theme.name} ${label} active inset ring`).toContain('inset');
 
       // Keyboard :focus-visible remains distinct on active buttons even under reduced motion.
-      await page.keyboard.press('Tab');
-      await locator.focus();
-      await expect(locator).toHaveCSS('outline-style', 'solid');
-      await expect(locator).toHaveCSS('outline-width', '2px');
-      await expect(locator).toHaveCSS('outline-color', theme.focusBg);
-      await expect(locator).toHaveCSS('outline-offset', '3px');
+      await expectSolidFocusOutline(locator, `${label}.active`);
 
       if (reset) {
         await locator.click();
@@ -275,7 +288,8 @@ for (const theme of [
       }
     }
 
-    // 3. Climate .step and off-state .power borders (>= 3.0:1 vs parent container).
+    // 3. Climate .step and off-state .power borders (>= 3.0:1 vs parent container),
+    // plus focused on-state .power solid outline.
     await page.locator('.room-tab').first().click();
     await page.locator('.device-filter[data-kind="acs"]').click();
     if (await page.locator('.climate-card:not(.on)').count() === 0) {
@@ -288,16 +302,34 @@ for (const theme of [
       expect(m.borderColor, `${theme.name} ${selector} border-color`).toBe(theme.controlBorder);
       expect(m.vsParent, `${theme.name} ${selector} contrast vs parent`).toBeGreaterThanOrEqual(3.0);
     }
+    if (await page.locator('.climate-card.on').count() === 0) {
+      await page.locator('.climate-card:not(.on) .power').first().click();
+    }
+    await expectSolidFocusOutline(page.locator('.climate-card.on .power').first(), '.on .power');
 
-    // 4. Light modal .light-preset and .color-swatch borders (>= 3.0:1 vs parent container).
+    // 4. Light modal .light-preset and .color-swatch borders (>= 3.0:1 vs parent container),
+    // plus solid focus outlines on .light-power.on and .light-preset[aria-pressed="true"].
     await page.locator('.device-filter[data-kind="lights"]').click();
     await page.locator('.light-adjust:not([hidden])').first().click();
     await expect(page.locator('.light-modal')).toBeVisible();
-    const preset = page.locator('.light-preset[aria-pressed="false"]').first();
-    await expect(preset).toBeVisible();
+    const lightPower = page.locator('.light-power');
+    if (await lightPower.getAttribute('aria-pressed') !== 'true') {
+      await lightPower.click();
+    }
+    await expect(lightPower).toHaveClass(/\bon\b/);
+    await expectSolidFocusOutline(lightPower, '.light-power.on');
+
+    const unselectedPreset = page.locator('.light-preset[aria-pressed="false"]').first();
+    await expect(unselectedPreset).toBeVisible();
+    const presetLabel = await unselectedPreset.getAttribute('aria-label');
+    const preset = page.locator('.light-modal').getByRole('button', { name: presetLabel, exact: true });
     const presetMeasure = await measureBorderContrast(preset);
     expect(presetMeasure.borderColor, `${theme.name} .light-preset border-color`).toBe(theme.controlBorder);
     expect(presetMeasure.vsParent, `${theme.name} .light-preset contrast vs parent`).toBeGreaterThanOrEqual(3.0);
+
+    await preset.click();
+    await expect(preset).toHaveAttribute('aria-pressed', 'true');
+    await expectSolidFocusOutline(preset, '.light-preset[aria-pressed="true"]');
 
     const unselectedSwatch = page.locator('.color-swatch[aria-pressed="false"]').first();
     await expect(unselectedSwatch).toBeVisible();
@@ -321,13 +353,17 @@ for (const theme of [
     expect(Math.abs(swatchAfter.height - swatchBefore.height), `${theme.name} .color-swatch height shift`).toBeLessThan(0.05);
     await page.locator('.light-modal .back-button').click();
 
-    // 5. Settings .secondary buttons and .appearance-option.selected pill + zero layout shift.
+    // 5. Settings .secondary buttons, .primary focus outline, and .appearance-option.selected pill + zero layout shift.
     await openSettings(page);
     const secondary = page.locator('.sync-panel .secondary').first();
     await expect(secondary).toBeVisible();
     const secondaryMeasure = await measureBorderContrast(secondary);
     expect(secondaryMeasure.borderColor, `${theme.name} .secondary border-color`).toBe(theme.controlBorder);
     expect(secondaryMeasure.vsParent, `${theme.name} .secondary contrast vs parent`).toBeGreaterThanOrEqual(3.0);
+
+    const primary = page.locator('.sync-panel .primary').first();
+    await expect(primary).toBeVisible();
+    await expectSolidFocusOutline(primary, '.primary');
 
     const selectedAppearance = page.locator('.appearance-option.selected');
     const appearanceMeasure = await measureBorderContrast(selectedAppearance);

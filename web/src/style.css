@@ -493,8 +493,14 @@ header {
   color: var(--fink);
 }
 
-.scene-button.active:focus-visible,
-.orbit-button.active:focus-visible {
+button:where(
+  .scene-button.active,
+  .orbit-button.active,
+  .primary,
+  .on .power,
+  .light-power.on,
+  .light-preset[aria-pressed="true"]
+):focus-visible {
   outline: 2px solid var(--fbg);
   outline-offset: 3px;
 }
