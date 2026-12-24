@@ -12,109 +12,8 @@ import {
   resolveAppearance,
   setAppearanceMode,
 } from '../src/webos-theme.js';
-
-class FakeClassList {
-  constructor() {
-    this.values = new Set();
-  }
-
-  add(...names) {
-    for (const name of names) this.values.add(name);
-  }
-
-  contains(name) {
-    return this.values.has(name);
-  }
-
-  toggle(name, force) {
-    if (force === undefined) {
-      if (this.values.has(name)) this.values.delete(name);
-      else this.values.add(name);
-      return this.values.has(name);
-    }
-    if (force) this.values.add(name);
-    else this.values.delete(name);
-    return force;
-  }
-}
-
-class FakeElement {
-  constructor(tagName, ownerDocument) {
-    this.tagName = tagName.toUpperCase();
-    this.ownerDocument = ownerDocument;
-    this.children = [];
-    this.parentElement = null;
-    this.attributes = new Map();
-    this.dataset = {};
-    this.classList = new FakeClassList();
-    this.listeners = new Map();
-    this.textContent = '';
-  }
-
-  setAttribute(name, value) {
-    const text = String(value);
-    this.attributes.set(name, text);
-    if (name === 'class') {
-      this.classList = new FakeClassList();
-      for (const item of text.split(/\s+/).filter(Boolean)) this.classList.add(item);
-    }
-  }
-
-  getAttribute(name) {
-    return this.attributes.get(name) ?? null;
-  }
-
-  append(...children) {
-    for (const child of children) {
-      child.parentElement = this;
-      this.children.push(child);
-    }
-  }
-
-  addEventListener(type, listener) {
-    const listeners = this.listeners.get(type) ?? [];
-    listeners.push(listener);
-    this.listeners.set(type, listeners);
-  }
-
-  click() {
-    for (const listener of this.listeners.get('click') ?? []) listener();
-  }
-}
-
-class FakeDocument {
-  constructor() {
-    this.documentElement = new FakeElement('html', this);
-    this.head = new FakeElement('head', this);
-    this.body = new FakeElement('body', this);
-    this.documentElement.append(this.head, this.body);
-    this.themeColor = new FakeElement('meta', this);
-    this.themeColor.setAttribute('name', 'theme-color');
-    this.themeColor.setAttribute('content', '#000000');
-    this.head.append(this.themeColor);
-  }
-
-  createElement(tagName) {
-    return new FakeElement(tagName, this);
-  }
-
-  querySelector(selector) {
-    if (selector !== 'meta[name="theme-color"]') return null;
-    return this.themeColor;
-  }
-}
-
-function memoryStorage(initial = {}) {
-  const values = new Map(Object.entries(initial));
-  return {
-    getItem(key) {
-      return values.has(key) ? values.get(key) : null;
-    },
-    setItem(key, value) {
-      values.set(key, String(value));
-    },
-  };
-}
+import { createDocument } from './fake-dom.mjs';
+import { createFakeStorage } from './fake-storage.mjs';
 
 test('appearance modes and labels are stable', () => {
   assert.deepEqual(APPEARANCE_MODES, ['oled', 'light', 'auto']);
@@ -130,13 +29,13 @@ test('appearance modes and labels are stable', () => {
 });
 
 test('appearance mode defaults to OLED Dark for empty or invalid storage', () => {
-  assert.equal(getAppearanceMode(memoryStorage()), 'oled');
-  assert.equal(getAppearanceMode(memoryStorage({ [APPEARANCE_STORAGE_KEY]: 'invalid' })), 'oled');
+  assert.equal(getAppearanceMode(createFakeStorage()), 'oled');
+  assert.equal(getAppearanceMode(createFakeStorage({ [APPEARANCE_STORAGE_KEY]: 'invalid' })), 'oled');
 });
 
 test('appearance mode persists all supported choices', () => {
   for (const mode of APPEARANCE_MODES) {
-    const storage = memoryStorage();
+    const storage = createFakeStorage();
     assert.equal(setAppearanceMode(mode, storage), mode);
     assert.equal(storage.getItem(APPEARANCE_STORAGE_KEY), mode);
     assert.equal(getAppearanceMode(storage), mode);
@@ -167,7 +66,7 @@ test('appearance resolution covers every mode and system preference', () => {
 });
 
 test('appearance application updates the document and world', () => {
-  const document = new FakeDocument();
+  const document = createDocument();
   const calls = [];
   const world = {
     setDaylight(day, instant) {
@@ -211,7 +110,7 @@ test('appearance application updates the document and world', () => {
 });
 
 test('appearance selector renders, changes, and synchronizes', () => {
-  const document = new FakeDocument();
+  const document = createDocument();
   const changes = [];
   const selector = createAppearanceSelector({
     mode: 'light',

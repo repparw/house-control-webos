@@ -5,6 +5,7 @@ import { normalize } from '@house-control/visuals/config';
 import { fingerprint, restoreDeviceStates, restoreCachedState, serializeStateCache, snapshotDeviceState, deviceStateChanged, createStateCache } from '../src/webos-cache.js';
 import { makeHome, restoreCachedState as restoreRuntimeCachedState, STATE_KEY as RUNTIME_STATE_KEY } from '../src/webos-state.js';
 import { FakeSocket } from './fake-socket.mjs';
+import { createFakeStorage } from './fake-storage.mjs';
 
 const STATE_KEY = 'house-control:webos:state:v1';
 const demoLoftPlan = JSON.parse(await readFile(new URL('../public/plans/demo-loft.json', import.meta.url), 'utf8'));
@@ -21,16 +22,12 @@ const flushMicrotasks = async () => { for (let i = 0; i < 8; i++) await Promise.
 
 async function withAdapter(fn) {
   mock.timers.enable({ apis: ['setTimeout'] });
-  const store = new Map();
-  const writes = [];
+  const storage = createFakeStorage();
+  const { map: store, writes } = storage;
   const win = new EventTarget();
   let changeEvents = 0;
   win.addEventListener('weboshomechange', () => { changeEvents++; });
-  globalThis.localStorage = {
-    getItem: k => store.get(k) ?? null,
-    setItem: (k, v) => { const text = String(v); writes.push({ key: k, value: text, bytes: Buffer.byteLength(text) }); store.set(k, text); },
-    removeItem: k => store.delete(k),
-  };
+  globalThis.localStorage = storage;
   globalThis.window = /** @type {any} */ (win);
   globalThis.WebSocket = /** @type {any} */ (FakeSocket);
   globalThis.fetch = /** @type {any} */ (async () => ({ ok: true, json: async () => structuredClone(demoLoftPlan) }));

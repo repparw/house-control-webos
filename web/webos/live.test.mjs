@@ -3,14 +3,11 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { webosAPI } from '../src/webos.js';
 import { FakeSocket } from './fake-socket.mjs';
+import { createFakeStorage } from './fake-storage.mjs';
 
 test('imported HA-linked light uses the live WebSocket and never saves credentials', async () => {
-  const saved = new Map();
-  globalThis.localStorage = {
-    getItem: key => saved.get(key) ?? null,
-    setItem: (key, value) => saved.set(key, value),
-    removeItem: key => saved.delete(key),
-  };
+  const storage = createFakeStorage();
+  globalThis.localStorage = storage;
   FakeSocket.reset({
     states: [{ entity_id: 'light.kitchen', state: 'off', attributes: { brightness: 127 } }],
   });
@@ -39,7 +36,7 @@ test('imported HA-linked light uses the live WebSocket and never saves credentia
   const command = FakeSocket.last.sent.find(m => m.type === 'call_service');
   assert.equal(command.service, 'turn_on');
   assert.equal(command.service_data.entity_id, 'light.kitchen');
-  assert.ok(!JSON.stringify([...saved]).includes(token));
+  assert.ok(!JSON.stringify([...storage.map]).includes(token));
   assert.ok(!JSON.stringify(await webosAPI('/api/home')).includes(token));
   await webosAPI('/api/webos/ha/disconnect', {});
   await assert.rejects(webosAPI('/api/action', { kind: 'light', id: imported.lights[0].id, on: false }), /Connect Home Assistant/);
