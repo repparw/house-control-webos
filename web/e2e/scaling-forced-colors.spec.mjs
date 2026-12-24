@@ -245,8 +245,11 @@ test('restores focus outlines and active borders in forced-colors without alteri
     await lightPower.click();
   }
   await expectForcedColorsFocus(lightPower, '.light-power.on');
-  await page.locator('.light-preset[aria-pressed="false"]').first().click();
-  await expectForcedColorsFocus(page.locator('.light-preset[aria-pressed="true"]').first(), '.light-preset[aria-pressed="true"]');
+  const presetLabel = await page.locator('.light-preset[aria-pressed="false"]').first().getAttribute('aria-label');
+  const preset = page.locator('.light-modal').getByRole('button', { name: presetLabel, exact: true });
+  await preset.click();
+  await expect(preset).toHaveAttribute('aria-pressed', 'true');
+  await expectForcedColorsFocus(preset, '.light-preset[aria-pressed="true"]');
   await page.locator('.light-modal .back-button').click();
 
   await openSettings(page);
