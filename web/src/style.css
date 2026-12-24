@@ -3,9 +3,6 @@
    ========================================================================== */
 
 :root,:root[data-theme=oled],:root[data-theme=night] {
-  --muted: #8c98b0;
-  --accent: #dce9ff;
-  --ink: #111827;
   --text: #f0f0f3;
   --text-2: rgba(240, 240, 243, .66);
   --text-3: rgba(240, 240, 243, .56);
@@ -95,19 +92,6 @@ body {
   color: var(--text);
   background: var(--backdrop);
   background-color: var(--canvas);
-}
-
-/* Explicit canvases: OLED Dark is true black, Light keeps the crisp silver canvas. */
-:root[data-theme=oled],
-:root[data-theme=night],
-:root[data-theme=oled] body,
-:root[data-theme=night] body {
-  background-color: #000;
-}
-
-:root[data-theme=day],
-:root[data-theme=day] body {
-  background-color: #e9eaed;
 }
 
 button,
@@ -330,14 +314,6 @@ header {
   letter-spacing: -.02em;
 }
 
-.brand small {
-  display: block;
-  font-size: .52rem;
-  letter-spacing: .2em;
-  color: #8293b2;
-  margin-top: .3rem;
-}
-
 .connection {
   display: flex;
   align-items: center;
@@ -427,11 +403,6 @@ header {
   border-color: var(--selected-border);
 }
 
-.room-tab svg {
-  width: 1rem;
-  height: 1rem;
-}
-
 .room-tab:focus-visible {
   transform: scale(1.06);
 }
@@ -473,13 +444,6 @@ header {
   z-index: 1;
 }
 
-.stage-caption p {
-  display: none;
-  color: #788ba9;
-  font-size: .7rem;
-  margin: 0 0 .5rem;
-}
-
 .stage-caption h1 {
   font-size: 2.7rem;
   font-weight: 600;
@@ -503,9 +467,6 @@ header {
 }
 
 .orbit-button {
-  position: absolute;
-  bottom: 6.5rem;
-  right: .6rem;
   font-size: .85rem;
   color: var(--text);
   background: var(--control-surface);
@@ -554,13 +515,6 @@ header {
 
 .stage-controls > * {
   pointer-events: auto;
-}
-
-.stage-controls .orbit-button {
-  position: static;
-  left: auto;
-  right: auto;
-  bottom: auto;
 }
 
 .camera-controls {
@@ -739,10 +693,6 @@ header {
   border: 1px solid var(--control-border);
 }
 
-.power[aria-pressed=true] {
-  color: #172a46;
-}
-
 .on .power {
   background: var(--fbg);
   color: var(--fink);
@@ -805,7 +755,6 @@ header {
 }
 
 .light-row {
-  width: 100%;
   text-align: left;
   justify-content: flex-start;
   gap: .7rem;
@@ -813,7 +762,6 @@ header {
   border: 0;
   border-radius: 1.05rem;
   padding: .75rem .6rem;
-  margin: 0 0 .45rem;
   will-change: transform;
 }
 
@@ -975,12 +923,6 @@ header {
 .scene-heading {
   width: 7rem;
   flex-shrink: 0;
-}
-
-.scene-heading p {
-  color: #7184a3;
-  font-size: .6rem;
-  margin: .5rem 0 0;
 }
 
 .scene-list {
@@ -1212,10 +1154,6 @@ header {
   font-size: .9rem;
   text-decoration: none;
   word-break: break-all;
-}
-
-a.about-link:hover {
-  text-decoration: underline;
 }
 
 .info-qr {
@@ -1556,9 +1494,6 @@ a.about-link:hover {
   }
 
   .orbit-button {
-    left: .1rem;
-    right: auto;
-    bottom: .6rem;
     padding: .7rem 1.05rem;
     border-radius: 1.5rem;
     gap: .55rem;
@@ -1615,7 +1550,6 @@ a.about-link:hover {
     gap: .8rem;
     padding: .75rem .7rem;
     border-radius: 1.15rem;
-    margin: 0 0 .5rem;
   }
 
   .light-icon {
@@ -1740,11 +1674,6 @@ a.about-link:hover {
     min-width: 0;
   }
 
-  .brand small {
-    font-size: .4rem;
-    white-space: nowrap;
-  }
-
   .logo {
     width: 2.3rem;
     height: 2.3rem;
@@ -1767,10 +1696,6 @@ a.about-link:hover {
     display: none;
   }
 
-  .stage-caption p {
-    font-size: .6rem;
-  }
-
   .all-off {
     padding: 1rem;
   }
@@ -1786,10 +1711,6 @@ a.about-link:hover {
   .light-icon {
     width: 2.5rem;
     height: 2.5rem;
-  }
-
-  .scene-heading p {
-    font-size: .7rem;
   }
 
   .sync-panel {
@@ -1878,12 +1799,6 @@ a.about-link:hover {
   .stage {
     height: 24rem;
     flex-shrink: 0;
-  }
-
-  .orbit-button {
-    left: .2rem;
-    right: auto;
-    bottom: .6rem;
   }
 
   .controls {
