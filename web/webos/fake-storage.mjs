@@ -1,8 +1,6 @@
 // In-memory Web Storage double shared by web/webos/*.test.mjs.
 export function createFakeStorage(initial = {}) {
-  const map = initial instanceof Map
-    ? new Map(initial)
-    : new Map(Object.entries(initial).map(([key, value]) => [key, String(value)]));
+  const map = new Map(Object.entries(initial).map(([key, value]) => [key, String(value)]));
   const writes = [];
 
   return {
