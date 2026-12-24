@@ -64,10 +64,15 @@ async function measureBorderContrast(locator) {
       borderWidth: style.borderTopWidth,
       borderStyle: style.borderTopStyle,
       borderColor: style.borderTopColor,
+      outlineColor: style.outlineColor,
       fillBg,
+      parentBg,
       color: style.color,
       vsParent: ratio(borderRendered, parentBg),
       vsFill: ratio(borderRendered, fillBg),
+      outlineVsParent: parseColor(style.outlineColor)
+        ? ratio(composite(parseColor(style.outlineColor), parentBg), parentBg)
+        : 0,
       textVsBg: textRendered ? ratio(textRendered, fillBg) : 0,
     };
   });
@@ -275,7 +280,8 @@ for (const theme of [
       }
     }
 
-    // 3. Climate .step and off-state .power borders (>= 3.0:1 vs parent container).
+    // 3. Climate .step and off-state .power borders (>= 3.0:1 vs parent container),
+    // plus focused on-state .power solid outline vs transparent outline on off-state .power.
     await page.locator('.room-tab').first().click();
     await page.locator('.device-filter[data-kind="acs"]').click();
     if (await page.locator('.climate-card:not(.on)').count() === 0) {
@@ -288,16 +294,56 @@ for (const theme of [
       expect(m.borderColor, `${theme.name} ${selector} border-color`).toBe(theme.controlBorder);
       expect(m.vsParent, `${theme.name} ${selector} contrast vs parent`).toBeGreaterThanOrEqual(3.0);
     }
+    await page.keyboard.press('Tab');
+    const offClimatePower = page.locator('.climate-card:not(.on) .power').first();
+    await offClimatePower.focus();
+    await expect(offClimatePower).toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+    if (await page.locator('.climate-card.on').count() === 0) {
+      await offClimatePower.click();
+    }
+    const onClimatePower = page.locator('.climate-card.on .power').first();
+    await page.keyboard.press('Tab');
+    await onClimatePower.focus();
+    await expect(onClimatePower).toHaveCSS('outline-style', 'solid');
+    await expect(onClimatePower).toHaveCSS('outline-width', '2px');
+    await expect(onClimatePower).toHaveCSS('outline-color', theme.focusBg);
+    await expect(onClimatePower).toHaveCSS('outline-offset', '3px');
+    expect((await measureBorderContrast(onClimatePower)).outlineVsParent, `${theme.name} .on .power outline contrast`).toBeGreaterThanOrEqual(3.0);
 
-    // 4. Light modal .light-preset and .color-swatch borders (>= 3.0:1 vs parent container).
+    // 4. Light modal .light-preset and .color-swatch borders (>= 3.0:1 vs parent container),
+    // plus solid focus outlines on .light-power.on and .light-preset[aria-pressed="true"].
     await page.locator('.device-filter[data-kind="lights"]').click();
     await page.locator('.light-adjust:not([hidden])').first().click();
     await expect(page.locator('.light-modal')).toBeVisible();
+    const lightPower = page.locator('.light-power');
+    if (await lightPower.getAttribute('aria-pressed') !== 'true') {
+      await lightPower.click();
+    }
+    await expect(lightPower).toHaveClass(/\bon\b/);
+    await page.keyboard.press('Tab');
+    await lightPower.focus();
+    await expect(lightPower).toHaveCSS('outline-style', 'solid');
+    await expect(lightPower).toHaveCSS('outline-width', '2px');
+    await expect(lightPower).toHaveCSS('outline-color', theme.focusBg);
+    await expect(lightPower).toHaveCSS('outline-offset', '3px');
+    expect((await measureBorderContrast(lightPower)).outlineVsParent, `${theme.name} .light-power.on outline contrast`).toBeGreaterThanOrEqual(3.0);
+
     const preset = page.locator('.light-preset[aria-pressed="false"]').first();
     await expect(preset).toBeVisible();
     const presetMeasure = await measureBorderContrast(preset);
     expect(presetMeasure.borderColor, `${theme.name} .light-preset border-color`).toBe(theme.controlBorder);
     expect(presetMeasure.vsParent, `${theme.name} .light-preset contrast vs parent`).toBeGreaterThanOrEqual(3.0);
+
+    await preset.click();
+    const selectedPreset = page.locator('.light-preset[aria-pressed="true"]').first();
+    await expect(selectedPreset).toBeVisible();
+    await page.keyboard.press('Tab');
+    await selectedPreset.focus();
+    await expect(selectedPreset).toHaveCSS('outline-style', 'solid');
+    await expect(selectedPreset).toHaveCSS('outline-width', '2px');
+    await expect(selectedPreset).toHaveCSS('outline-color', theme.focusBg);
+    await expect(selectedPreset).toHaveCSS('outline-offset', '3px');
+    expect((await measureBorderContrast(selectedPreset)).outlineVsParent, `${theme.name} .light-preset[aria-pressed="true"] outline contrast`).toBeGreaterThanOrEqual(3.0);
 
     const unselectedSwatch = page.locator('.color-swatch[aria-pressed="false"]').first();
     await expect(unselectedSwatch).toBeVisible();
@@ -321,13 +367,26 @@ for (const theme of [
     expect(Math.abs(swatchAfter.height - swatchBefore.height), `${theme.name} .color-swatch height shift`).toBeLessThan(0.05);
     await page.locator('.light-modal .back-button').click();
 
-    // 5. Settings .secondary buttons and .appearance-option.selected pill + zero layout shift.
+    // 5. Settings .secondary buttons, .primary focus outline, and .appearance-option.selected pill + zero layout shift.
     await openSettings(page);
     const secondary = page.locator('.sync-panel .secondary').first();
     await expect(secondary).toBeVisible();
     const secondaryMeasure = await measureBorderContrast(secondary);
     expect(secondaryMeasure.borderColor, `${theme.name} .secondary border-color`).toBe(theme.controlBorder);
     expect(secondaryMeasure.vsParent, `${theme.name} .secondary contrast vs parent`).toBeGreaterThanOrEqual(3.0);
+
+    await page.keyboard.press('Tab');
+    await secondary.focus();
+    await expect(secondary).toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+
+    const primary = page.locator('.sync-panel .primary').first();
+    await expect(primary).toBeVisible();
+    await primary.focus();
+    await expect(primary).toHaveCSS('outline-style', 'solid');
+    await expect(primary).toHaveCSS('outline-width', '2px');
+    await expect(primary).toHaveCSS('outline-color', theme.focusBg);
+    await expect(primary).toHaveCSS('outline-offset', '3px');
+    expect((await measureBorderContrast(primary)).outlineVsParent, `${theme.name} .primary outline contrast`).toBeGreaterThanOrEqual(3.0);
 
     const selectedAppearance = page.locator('.appearance-option.selected');
     const appearanceMeasure = await measureBorderContrast(selectedAppearance);

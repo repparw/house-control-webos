@@ -1,7 +1,7 @@
 // Accessibility E2E checks for runtime-gated TV scaling, 200% zoom (WCAG 1.4.4),
 // and forced-colors focus outlines/active borders (WCAG 2.4.7).
 import { expect, test } from '@playwright/test';
-import { gotoApp } from './helpers.mjs';
+import { gotoApp, openSettings } from './helpers.mjs';
 
 const TEXT_SELECTORS = [
   ':root',
@@ -179,13 +179,38 @@ test('restores focus outlines and active borders in forced-colors without alteri
   await page.keyboard.press('Tab');
   await tab.focus();
 
-  const focus = await tab.evaluate(el => {
-    const s = getComputedStyle(el);
-    return { visible: el.matches(':focus-visible'), style: s.outlineStyle, width: parseFloat(s.outlineWidth) };
+  const highlightColor = await page.evaluate(() => {
+    const probe = document.createElement('span');
+    probe.style.outlineColor = 'Highlight';
+    document.body.append(probe);
+    const color = getComputedStyle(probe).outlineColor;
+    probe.remove();
+    return color;
   });
-  expect(focus.visible).toBe(true);
-  expect(focus.style).toBe('solid');
-  expect(focus.width).toBeGreaterThanOrEqual(3);
+
+  const expectForcedColorsFocus = async (locator, label) => {
+    await page.keyboard.press('Tab');
+    await locator.focus();
+    const focus = await locator.evaluate(el => {
+      const s = getComputedStyle(el);
+      return {
+        visible: el.matches(':focus-visible'),
+        style: s.outlineStyle,
+        width: s.outlineWidth,
+        offset: s.outlineOffset,
+        color: s.outlineColor,
+      };
+    });
+    expect(focus, label).toEqual({
+      visible: true,
+      style: 'solid',
+      width: '3px',
+      offset: '2px',
+      color: highlightColor,
+    });
+  };
+
+  await expectForcedColorsFocus(tab, '.room-tab');
 
   const activeBorders = await page.evaluate(() =>
     ['.room-tab.selected', '.device-filter.selected', '.scene-button.active'].map(sel => {
@@ -196,4 +221,34 @@ test('restores focus outlines and active borders in forced-colors without alteri
     expect(b.style, b.sel).toBe('solid');
     expect(b.width, b.sel).toBeGreaterThanOrEqual(2);
   }
+
+  // All six inverted-fill button states must inherit 3px solid Highlight (2px offset) in forced-colors.
+  await expectForcedColorsFocus(page.locator('.scene-button.active').first(), '.scene-button.active');
+
+  const orbit = page.locator('#orbit');
+  await orbit.click();
+  await expect(orbit).toHaveClass(/\bactive\b/);
+  await expectForcedColorsFocus(orbit, '.orbit-button.active');
+  await orbit.click();
+
+  await page.locator('.device-filter[data-kind="acs"]').click();
+  if (await page.locator('.climate-card.on').count() === 0) {
+    await page.locator('.climate-card .power').first().click();
+  }
+  await expectForcedColorsFocus(page.locator('.climate-card.on .power').first(), '.on .power');
+
+  await page.locator('.device-filter[data-kind="lights"]').click();
+  await page.locator('.light-adjust:not([hidden])').first().click();
+  await expect(page.locator('.light-modal')).toBeVisible();
+  const lightPower = page.locator('.light-power');
+  if (await lightPower.getAttribute('aria-pressed') !== 'true') {
+    await lightPower.click();
+  }
+  await expectForcedColorsFocus(lightPower, '.light-power.on');
+  await page.locator('.light-preset[aria-pressed="false"]').first().click();
+  await expectForcedColorsFocus(page.locator('.light-preset[aria-pressed="true"]').first(), '.light-preset[aria-pressed="true"]');
+  await page.locator('.light-modal .back-button').click();
+
+  await openSettings(page);
+  await expectForcedColorsFocus(page.locator('.sync-panel .primary').first(), '.primary');
 });
