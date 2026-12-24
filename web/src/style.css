@@ -1258,7 +1258,7 @@ header {
   text-overflow: ellipsis;
 }
 
-.light-modal .light-modal-subtitle {
+.light-modal-subtitle {
   margin: .25rem 0 0;
   font-size: .8rem;
   white-space: nowrap;
@@ -1911,6 +1911,7 @@ header {
   .light-modal-title,
   .light-modal-subtitle {
     white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .light-power {
