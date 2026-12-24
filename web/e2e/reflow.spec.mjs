@@ -57,6 +57,17 @@ test('keeps Settings, Support, and Light modals scrollable without horizontal ov
   await page.waitForTimeout(550);
   await page.keyboard.up('Enter');
   await expect(page.locator('.light-modal')).toBeVisible();
+  const subtitle = page.locator('.light-modal-subtitle');
+  await expect(subtitle).toHaveCSS('white-space', 'normal');
+  await expect(subtitle).toHaveCSS('overflow-wrap', 'anywhere');
+  await subtitle.evaluate((el) => {
+    el.textContent = 'Living room · Off · Ceiling lamp has an invalid Home Assistant entity: sensor.living_room_main_ceiling_fixture_controller_status.';
+  });
+  const subtitleMetrics = await subtitle.evaluate((el) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+  expect(subtitleMetrics.scrollWidth).toBeLessThanOrEqual(subtitleMetrics.clientWidth);
   await expectNoModalOverflow(page, '.light-modal');
 });
 
