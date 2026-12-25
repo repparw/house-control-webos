@@ -5,7 +5,7 @@ import { normalize } from '@house-control/visuals/config';
 import { api } from './api.js';
 import { applyAppearance, getAppearanceMode, setAppearanceMode } from './webos-theme.js';
 import { attachLightRowInput } from './webos-light-modal.js';
-import { deviceStatus, el } from './webos-ui.js';
+import { deviceStatus, el, setDisabled } from './webos-ui.js';
 import { createModalController } from './webos-modals.js';
 import { attachNavigation, stepZoom } from './webos-nav.js';
 import { TV_RENDERER_OPTIONS } from './vendor/three/tv.js';
@@ -75,8 +75,13 @@ function setCameraZoom(next, applyToWorld = true) {
     cameraZoom = clamped;
     if (applyToWorld) world?.setZoom?.(cameraZoom);
   }
-  if (zoomInButton) zoomInButton.disabled = cameraZoom <= minZoom;
-  if (zoomOutButton) zoomOutButton.disabled = cameraZoom >= maxZoom;
+  const zoomInDisabled = cameraZoom <= minZoom;
+  const zoomOutDisabled = cameraZoom >= maxZoom;
+  if (!zoomInDisabled) setDisabled(zoomInButton, false);
+  if (!zoomOutDisabled) setDisabled(zoomOutButton, false);
+  const orbit = /** @type {HTMLElement | null} */ ($('#orbit'));
+  if (zoomInDisabled) setDisabled(zoomInButton, true, [zoomOutButton, orbit]);
+  if (zoomOutDisabled) setDisabled(zoomOutButton, true, [zoomInButton, orbit]);
 }
 function resetCameraView() { setCameraZoom(1, false); world?.resetView?.(); }
 function setOrbiting(next) {
@@ -173,6 +178,11 @@ function update() {
   if (config.acs.length) parts.push(acOn ? `${acOn} AC running` : 'Climate off');
   if (sceneName) parts.push(sceneName);
   $('#summary').textContent = parts.join('  ·  ');
+  const deviceFallbacks = () => [
+    .../** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#device-list button:not(:disabled)')),
+    /** @type {HTMLElement | null} */ ($('#all-off')),
+    /** @type {HTMLElement | null} */ ($(`[data-kind="${deviceKind}"]`)),
+  ];
   for (const [id, n] of lightNodes) {
     const s = store.state.lights[id]; if (!s) continue;
     setPressed(n.b, 'on', s.on);
@@ -181,11 +191,11 @@ function update() {
     n.detail.textContent = (room === 'all' ? roomName(n.d.room) + ' · ' : '') + (s.on ? 'On' : 'Off');
     const status = deviceStatus(s);
     if (status) n.detail.textContent += ' · ' + status;
-    n.b.disabled = !s.controlEnabled;
     const c = s.capabilities;
     n.adjust.hidden = !(c?.brightness || c?.temp || c?.color);
-    n.adjust.disabled = !s.controlEnabled;
     n.adjust.setAttribute('aria-label', `Adjust ${name}`);
+    setDisabled(n.b, !s.controlEnabled, deviceFallbacks);
+    setDisabled(n.adjust, !s.controlEnabled, deviceFallbacks);
   }
   for (const [id, n] of acNodes) {
     const s = store.state.acs[id]; if (!s) continue;
@@ -205,7 +215,14 @@ function update() {
     const status = deviceStatus(s);
     if (status) n.mode.textContent += ' · ' + status;
     const disabled = !s.controlEnabled;
-    n.power.disabled = disabled; n.minus.disabled = disabled || s.target <= n.d.min; n.plus.disabled = disabled || s.target >= n.d.max;
+    const minusDisabled = disabled || s.target <= n.d.min;
+    const plusDisabled = disabled || s.target >= n.d.max;
+    if (!disabled) setDisabled(n.power, false);
+    if (!minusDisabled) setDisabled(n.minus, false);
+    if (!plusDisabled) setDisabled(n.plus, false);
+    if (disabled) setDisabled(n.power, true, deviceFallbacks);
+    if (minusDisabled) setDisabled(n.minus, true, () => (disabled ? deviceFallbacks() : [n.plus, n.power, ...deviceFallbacks()]));
+    if (plusDisabled) setDisabled(n.plus, true, () => (disabled ? deviceFallbacks() : [n.minus, n.power, ...deviceFallbacks()]));
   }
   for (const [id, b] of sceneNodes) { setPressed(b, 'active', id === store.state.scene); b.disabled = false; }
   modals.syncActiveLight(store.state.lights);

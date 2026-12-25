@@ -50,3 +50,29 @@ export function deviceStatus(state) {
 export function isBackKey(event) {
   return Boolean(event && (event.key === 'Escape' || event.key === 'BrowserBack' || event.keyCode === 461));
 }
+
+/**
+ * Toggle a control's disabled state, transferring focus to the first connected,
+ * visible, and enabled fallback before disabling a focused control.
+ *
+ * @param {(HTMLElement & { disabled: boolean }) | null | undefined} control
+ * @param {boolean} disabled
+ * @param {Iterable<HTMLElement | null | undefined> | (() => Iterable<HTMLElement | null | undefined>)} [fallbacks]
+ */
+export function setDisabled(control, disabled, fallbacks = []) {
+  if (!control) return;
+  const next = Boolean(disabled);
+  const doc = control.ownerDocument || globalThis.document;
+  if (next && doc?.activeElement === control) {
+    const list = typeof fallbacks === 'function' ? fallbacks() : fallbacks;
+    for (const candidate of list) {
+      if (!candidate || candidate === control || /** @type {any} */ (candidate).disabled || candidate.hidden) continue;
+      if (candidate.isConnected === false || candidate.closest?.('[hidden],[inert]')) continue;
+      const style = doc?.defaultView?.getComputedStyle?.(candidate);
+      if (style && (style.display === 'none' || style.visibility === 'hidden')) continue;
+      candidate.focus({ preventScroll: true });
+      break;
+    }
+  }
+  control.disabled = next;
+}

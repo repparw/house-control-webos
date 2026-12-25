@@ -135,3 +135,26 @@ test('Settings confirmation errors populate polite status region after panel re-
     { connected: true, text: 'Protected Home Assistant storage is unavailable.' },
   ]);
 });
+
+test('failed Home Assistant setup preserves modal focus and Tab order on Connect Home Assistant', async ({ page }) => {
+  await gotoApp(page);
+  await openSettings(page);
+
+  const form = page.locator('.login-form');
+  await form.locator('input[type="text"]').fill('http://127.0.0.1:1');
+  await form.locator('input[type="password"]').fill('invalid-token');
+
+  const submit = page.getByRole('button', { name: 'Connect Home Assistant' });
+  await submit.focus();
+  await page.keyboard.press('Enter');
+
+  // After failure, focus is restored to Connect Home Assistant rather than dropping to BODY.
+  await expect(form.locator('[role="status"]')).not.toHaveText('');
+  await expect(form.locator('[role="status"]')).not.toHaveText('Connecting to Home Assistant…');
+  await expect(submit).toBeEnabled();
+  await expect(submit).toBeFocused();
+
+  // Next Tab moves to the next control after submit (Import floor plan JSON), not OLED Dark.
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Import floor plan JSON');
+});

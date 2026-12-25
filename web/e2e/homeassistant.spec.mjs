@@ -115,3 +115,58 @@ test('yields horizontal arrows for caret editing while keeping ArrowDown navigat
   await page.keyboard.press('ArrowDown');
   await expect(tokenInput).toBeFocused();
 });
+
+test('AC temperature bounds transfer focus to the opposite stepper button instead of BODY', async ({ page }) => {
+  await gotoApp(page);
+  await page.getByRole('button', { name: 'Climate' }).click();
+
+  const card = page.locator('#device-list .climate-card').first();
+  const lower = card.locator('button[aria-label^="Lower "]');
+  const raise = card.locator('button[aria-label^="Raise "]');
+  await expect(lower).toBeEnabled();
+
+  await lower.focus();
+  for (let i = 0; i < 16 && await lower.isEnabled(); i++) {
+    await page.keyboard.press('Enter');
+  }
+  await expect(lower).toBeDisabled();
+  await expect(raise).toBeFocused();
+
+  for (let i = 0; i < 20 && await raise.isEnabled(); i++) {
+    await page.keyboard.press('Enter');
+  }
+  await expect(raise).toBeDisabled();
+  await expect(lower).toBeFocused();
+});
+
+test('going offline moves focus to Back in the light modal and to an enabled fallback on the dashboard', async ({ page }) => {
+  const mock = await startMockHA();
+  await gotoApp(page);
+  await importPlan(page, await planFile());
+  await connectHomeAssistant(page, mock.url, FIXTURE_TOKEN);
+
+  // Dashboard light row focused -> socket drops -> focus moves to enabled fallback (#all-off), not BODY.
+  const row = page.getByRole('button', { name: 'Pieza Living room · Off' });
+  await expect(row).toBeEnabled();
+  await row.focus();
+  await expect(row).toBeFocused();
+
+  mock.drop();
+  await expect(row).toBeDisabled();
+  await expect(page.locator('#all-off')).toBeFocused();
+
+  // Wait for reconnect, open light modal, focus power action, then drop socket -> focus moves to Back.
+  await expect(row).toBeEnabled();
+  await page.getByRole('button', { name: 'Adjust Pieza' }).click();
+  await expect(page.locator('.light-modal')).toBeVisible();
+  const modalPower = page.locator('.light-modal .light-power');
+  await expect(modalPower).toBeEnabled();
+  await modalPower.focus();
+  await expect(modalPower).toBeFocused();
+
+  mock.drop();
+  await expect(modalPower).toBeDisabled();
+  await expect(page.locator('.light-modal .back-button')).toBeFocused();
+
+  await mock.close();
+});
