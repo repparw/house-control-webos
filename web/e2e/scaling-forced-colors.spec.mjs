@@ -222,7 +222,7 @@ test('restores focus outlines and active borders in forced-colors without alteri
     expect(b.width, b.sel).toBeGreaterThanOrEqual(2);
   }
 
-  // All six inverted-fill button states must inherit 3px solid Highlight (2px offset) in forced-colors.
+  // All solid-outline button states must inherit 3px solid Highlight (2px offset) in forced-colors.
   await expectForcedColorsFocus(page.locator('.scene-button.active').first(), '.scene-button.active');
 
   const orbit = page.locator('#orbit');
@@ -250,6 +250,11 @@ test('restores focus outlines and active borders in forced-colors without alteri
   await preset.click();
   await expect(preset).toHaveAttribute('aria-pressed', 'true');
   await expectForcedColorsFocus(preset, '.light-preset[aria-pressed="true"]');
+  const swatchColor = await page.locator('.color-swatch[aria-pressed="false"]').first().getAttribute('data-color');
+  const swatch = page.locator(`.color-swatch[data-color="${swatchColor}"]`);
+  await swatch.click();
+  await expect(swatch).toHaveAttribute('aria-pressed', 'true');
+  await expectForcedColorsFocus(swatch, '.color-swatch[aria-pressed="true"]');
   await page.locator('.light-modal .back-button').click();
 
   await openSettings(page);
