@@ -308,7 +308,8 @@ for (const theme of [
     await expectSolidFocusOutline(page.locator('.climate-card.on .power').first(), '.on .power');
 
     // 4. Light modal .light-preset and .color-swatch borders (>= 3.0:1 vs parent container),
-    // plus solid focus outlines on .light-power.on and .light-preset[aria-pressed="true"].
+    // plus solid focus outlines on .light-power.on, .light-preset[aria-pressed="true"],
+    // and .color-swatch[aria-pressed="true"].
     await page.locator('.device-filter[data-kind="lights"]').click();
     await page.locator('.light-adjust:not([hidden])').first().click();
     await expect(page.locator('.light-modal')).toBeVisible();
@@ -351,6 +352,7 @@ for (const theme of [
     const swatchAfter = await swatch.boundingBox();
     expect(Math.abs(swatchAfter.width - swatchBefore.width), `${theme.name} .color-swatch width shift`).toBeLessThan(0.05);
     expect(Math.abs(swatchAfter.height - swatchBefore.height), `${theme.name} .color-swatch height shift`).toBeLessThan(0.05);
+    await expectSolidFocusOutline(swatch, '.color-swatch[aria-pressed="true"]');
     await page.locator('.light-modal .back-button').click();
 
     // 5. Settings .secondary buttons, .primary focus outline, and .appearance-option.selected pill + zero layout shift.

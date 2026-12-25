@@ -115,3 +115,115 @@ test('yields horizontal arrows for caret editing while keeping ArrowDown navigat
   await page.keyboard.press('ArrowDown');
   await expect(tokenInput).toBeFocused();
 });
+
+test('AC temperature bounds transfer focus to the opposite stepper button instead of BODY', async ({ page }) => {
+  await gotoApp(page);
+  await page.getByRole('button', { name: 'Climate' }).click();
+
+  const card = page.locator('#device-list .climate-card').first();
+  const lower = card.locator('button[aria-label^="Lower "]');
+  const raise = card.locator('button[aria-label^="Raise "]');
+  await expect(lower).toBeEnabled();
+
+  await lower.focus();
+  for (let i = 0; i < 16 && await lower.isEnabled(); i++) {
+    await page.keyboard.press('Enter');
+  }
+  await expect(lower).toBeDisabled();
+  await expect(raise).toBeFocused();
+
+  for (let i = 0; i < 20 && await raise.isEnabled(); i++) {
+    await page.keyboard.press('Enter');
+  }
+  await expect(raise).toBeDisabled();
+  await expect(lower).toBeFocused();
+});
+
+test('going offline moves focus to Back in the light modal and to an enabled fallback on the dashboard', async ({ page }) => {
+  const mock = await startMockHA();
+  await gotoApp(page);
+  await importPlan(page, await planFile());
+  await connectHomeAssistant(page, mock.url, FIXTURE_TOKEN);
+
+  // Dashboard light row focused -> socket drops -> focus moves to enabled fallback (#all-off), not BODY.
+  const row = page.getByRole('button', { name: 'Pieza Living room · Off' });
+  await expect(row).toBeEnabled();
+  await row.focus();
+  await expect(row).toBeFocused();
+
+  mock.drop();
+  await expect(row).toBeDisabled();
+  await expect(page.locator('#all-off')).toBeFocused();
+
+  // Wait for reconnect, open light modal, focus power action, then drop socket -> focus moves to Back.
+  await expect(row).toBeEnabled();
+  await page.getByRole('button', { name: 'Adjust Pieza' }).click();
+  await expect(page.locator('.light-modal')).toBeVisible();
+  const modalPower = page.locator('.light-modal .light-power');
+  await expect(modalPower).toBeEnabled();
+  await modalPower.focus();
+  await expect(modalPower).toBeFocused();
+
+  mock.drop();
+  await expect(modalPower).toBeDisabled();
+  await expect(page.locator('.light-modal .back-button')).toBeFocused();
+
+  await mock.close();
+});
+
+test('hiding a focused Adjust button transfers focus to the enabled row or a visible fallback and keeps arrow navigation working', async ({ page }) => {
+  const mock = await startMockHA();
+  await gotoApp(page);
+  await importPlan(page, await planFile());
+  await connectHomeAssistant(page, mock.url, FIXTURE_TOKEN);
+
+  const piezaRow = page.getByRole('button', { name: /Pieza Living room/ });
+  const spareRow = page.getByRole('button', { name: /Spare lamp Living room/ });
+  const adjustPieza = page.getByRole('button', { name: 'Adjust Pieza' });
+
+  // When Adjust Pieza hides while its row remains enabled, focus moves to the Pieza row.
+  await expect(adjustPieza).toBeVisible();
+  await adjustPieza.focus();
+  await expect(adjustPieza).toBeFocused();
+
+  mock.pushState('light.pieza', { state: 'off', attributes: { supported_color_modes: ['onoff'] } });
+  await expect(adjustPieza).toBeHidden();
+  await expect(piezaRow).toBeEnabled();
+  await expect(piezaRow).toBeFocused();
+
+  await page.keyboard.press('ArrowDown');
+  await expect(spareRow).toBeFocused();
+
+  // Restore rgb capability, focus Adjust Pieza, then push unavailable + ['onoff']:
+  // focus must move to a visible enabled fallback (Spare lamp), not BODY, and arrows must work.
+  mock.pushState('light.pieza', { state: 'off', attributes: { supported_color_modes: ['rgb'] } });
+  await expect(adjustPieza).toBeVisible();
+  await adjustPieza.focus();
+  await expect(adjustPieza).toBeFocused();
+
+  mock.pushState('light.pieza', { state: 'unavailable', attributes: { supported_color_modes: ['onoff'] } });
+  await expect(adjustPieza).toBeHidden();
+  await expect(piezaRow).toBeDisabled();
+  await expect(spareRow).toBeFocused();
+
+  await page.keyboard.press('ArrowUp');
+  await expect(page.locator('#all-off')).toBeFocused();
+
+  // When no other device row is enabled either, focus falls back to #all-off and arrows still work.
+  mock.pushState('light.pieza', { state: 'off', attributes: { supported_color_modes: ['rgb'] } });
+  mock.pushState('light.spare', { state: 'unavailable' });
+  await expect(adjustPieza).toBeVisible();
+  await expect(spareRow).toBeDisabled();
+  await adjustPieza.focus();
+  await expect(adjustPieza).toBeFocused();
+
+  mock.pushState('light.pieza', { state: 'unavailable', attributes: { supported_color_modes: ['onoff'] } });
+  await expect(adjustPieza).toBeHidden();
+  await expect(piezaRow).toBeDisabled();
+  await expect(page.locator('#all-off')).toBeFocused();
+
+  await page.keyboard.press('ArrowUp');
+  await expect(page.locator('[data-kind="lights"]')).toBeFocused();
+
+  await mock.close();
+});

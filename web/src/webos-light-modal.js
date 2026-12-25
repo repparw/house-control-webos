@@ -5,7 +5,7 @@
 // It uses only the injected document and reads state through getState(), keeping the
 // adapter and renderer out of the input path.
 
-import { deviceStatus, el, isBackKey } from './webos-ui.js';
+import { deviceStatus, el, isBackKey, setDisabled } from './webos-ui.js';
 
 export const LONG_PRESS_MS = 450;
 
@@ -394,7 +394,7 @@ export function createLightControlsPanel(options = /** @type {LightPanelOptions}
     }
 
     const disabled = !state.controlEnabled;
-    for (const button of actions) button.disabled = disabled;
+    for (const button of actions) setDisabled(button, disabled, [back]);
   };
 
   sync();

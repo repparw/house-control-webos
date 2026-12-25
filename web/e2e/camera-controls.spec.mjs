@@ -169,3 +169,84 @@ test('camera buttons stay inside the stage on narrow and TV layouts', async ({ p
     expect(outside, `camera buttons outside the stage at ${width}×${height}`).toEqual([]);
   }
 });
+
+test('camera zoom bounds transfer keyboard focus to the opposite zoom button without exiting orbit mode', async ({ page }) => {
+  await gotoApp(page);
+  const orbit = page.locator('#orbit');
+  const toolbar = page.locator('#camera-controls');
+  await orbit.click();
+  await expect(toolbar).toBeVisible();
+
+  const zoomIn = toolbar.getByRole('button', { name: 'Zoom in' });
+  const zoomOut = toolbar.getByRole('button', { name: 'Zoom out' });
+
+  await zoomIn.focus();
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Enter');
+  await expect(zoomIn).toBeDisabled();
+  await expect(zoomOut).toBeFocused();
+  expect(await zoomOut.evaluate(el => el.matches(':focus-visible'))).toBe(true);
+  await expect(orbit).toHaveClass(/active/);
+  await expect(toolbar).toBeVisible();
+
+  // Pressing Enter again operates the newly focused Zoom out button instead of exiting orbit mode.
+  await page.keyboard.press('Enter');
+  await expect(orbit).toHaveClass(/active/);
+  await expect(toolbar).toBeVisible();
+  await expect(zoomIn).toBeEnabled();
+
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Enter');
+  await expect(zoomOut).toBeDisabled();
+  await expect(zoomIn).toBeFocused();
+  expect(await zoomIn.evaluate(el => el.matches(':focus-visible'))).toBe(true);
+  await expect(orbit).toHaveClass(/active/);
+  await expect(toolbar).toBeVisible();
+});
+
+test('holding Enter past camera zoom bounds guards repeated activation on the opposite zoom button until release', async ({ page }) => {
+  await gotoApp(page);
+  const orbit = page.locator('#orbit');
+  const toolbar = page.locator('#camera-controls');
+  await orbit.click();
+  await expect(toolbar).toBeVisible();
+
+  const zoomIn = toolbar.getByRole('button', { name: 'Zoom in' });
+  const zoomOut = toolbar.getByRole('button', { name: 'Zoom out' });
+
+  // Hold Enter across the minZoom bound: 5th keydown transfers focus to Zoom out,
+  // and 6th/7th repeated keydowns must not immediately zoom back out before keyup.
+  await zoomIn.focus();
+  for (let i = 0; i < 5; i++) await page.keyboard.down('Enter');
+  await expect(zoomIn).toBeDisabled();
+  await expect(zoomOut).toBeFocused();
+
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await expect(zoomIn).toBeDisabled();
+  await expect(zoomOut).toBeFocused();
+  await expect(orbit).toHaveClass(/active/);
+  await expect(toolbar).toBeVisible();
+
+  await page.keyboard.up('Enter');
+
+  // After release, a fresh Enter press activates Zoom out and re-enables Zoom in.
+  await page.keyboard.press('Enter');
+  await expect(zoomIn).toBeEnabled();
+  await expect(zoomOut).toBeFocused();
+  await expect(orbit).toHaveClass(/active/);
+
+  // Same guard in reverse when holding Enter past maxZoom onto Zoom in.
+  for (let i = 0; i < 6; i++) await page.keyboard.down('Enter');
+  await expect(zoomOut).toBeDisabled();
+  await expect(zoomIn).toBeFocused();
+
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await expect(zoomOut).toBeDisabled();
+  await expect(zoomIn).toBeFocused();
+  await expect(orbit).toHaveClass(/active/);
+
+  await page.keyboard.up('Enter');
+  await page.keyboard.press('Enter');
+  await expect(zoomOut).toBeEnabled();
+  await expect(zoomIn).toBeFocused();
+});
