@@ -32,6 +32,67 @@ export function stepZoom(current, delta, [min, max]) {
 }
 
 /**
+ * Find the horizontally nearest visible element in the immediately adjacent
+ * visual row above or below `current` within `candidates`.
+ *
+ * Returns `null` without reading layout when `candidates` has no other
+ * elements, preserving zero-read single-element fast paths.
+ *
+ * @param {readonly Element[]} candidates
+ * @param {Element} current
+ * @param {'ArrowUp' | 'ArrowDown'} direction
+ * @returns {Element | null}
+ */
+function findAdjacentRowTarget(candidates, current, direction) {
+  const others = candidates.filter(el => el && el !== current);
+  if (!others.length) return null;
+  const cur = current.getBoundingClientRect();
+  if (!cur.width || !cur.height) return null;
+
+  const down = direction === 'ArrowDown';
+  const curTop = cur.y;
+  const curBottom = cur.y + cur.height;
+  const curCx = cur.x + cur.width / 2;
+
+  /** @type {{ el: Element, rect: DOMRect }[]} */
+  const inDirection = [];
+  for (const el of others) {
+    const rect = el.getBoundingClientRect();
+    if (!rect.width || !rect.height) continue;
+    const isAdjacentDirection = down
+      ? rect.y >= curBottom - 4
+      : rect.y + rect.height <= curTop + 4;
+    if (isAdjacentDirection) inDirection.push({ el, rect });
+  }
+  if (!inDirection.length) return null;
+
+  let anchor = inDirection[0];
+  for (let i = 1; i < inDirection.length; i++) {
+    const entry = inDirection[i];
+    if (down ? entry.rect.y < anchor.rect.y : entry.rect.y + entry.rect.height > anchor.rect.y + anchor.rect.height) {
+      anchor = entry;
+    }
+  }
+  const anchorTop = anchor.rect.y;
+  const anchorBottom = anchor.rect.y + anchor.rect.height;
+
+  let best = anchor.el;
+  let bestDx = Math.abs(anchor.rect.x + anchor.rect.width / 2 - curCx);
+  for (const { el, rect } of inDirection) {
+    const sameRow = down
+      ? rect.y < anchorBottom - 4
+      : rect.y + rect.height > anchorTop + 4;
+    if (!sameRow) continue;
+    const dx = Math.abs(rect.x + rect.width / 2 - curCx);
+    if (dx < bestDx) {
+      bestDx = dx;
+      best = el;
+    }
+  }
+  return best;
+}
+
+/**
  * @typedef {object} NavigationState
  * @property {HTMLElement} app
  * @property {Map<string, HTMLButtonElement>} sceneNodes
@@ -88,15 +149,29 @@ export function attachNavigation(state, options = {}) {
 
     if (!state.modal && current?.matches('[data-room]')) {
       const tabs = [...doc.querySelectorAll('[data-room]')];
+      const sync = $('.sync-button');
       const i = tabs.indexOf(current);
-      if (key === 'ArrowDown') return focus(deviceFilter());
-      if (key === 'ArrowUp') return true;
+      if (key === 'ArrowDown') {
+        const next = findAdjacentRowTarget(tabs, current, 'ArrowDown')
+          || (sync ? findAdjacentRowTarget([sync], current, 'ArrowDown') : null);
+        return focus(next || deviceFilter());
+      }
+      if (key === 'ArrowUp') {
+        const prev = findAdjacentRowTarget(tabs, current, 'ArrowUp')
+          || (sync ? findAdjacentRowTarget([sync], current, 'ArrowUp') : null);
+        return prev ? focus(prev) : true;
+      }
       if (key === 'ArrowLeft') return focus(tabs[Math.max(0, i - 1)]);
-      if (key === 'ArrowRight') return focus(tabs[i + 1] || $('.sync-button'));
+      if (key === 'ArrowRight') return focus(tabs[i + 1] || sync);
     }
     if (!state.modal && current?.matches('.sync-button')) {
-      if (key === 'ArrowDown') return focus(deviceFilter());
-      if (key === 'ArrowLeft') return focus([...doc.querySelectorAll('[data-room]')].pop());
+      const tabs = [...doc.querySelectorAll('[data-room]')];
+      if (key === 'ArrowDown') return focus(findAdjacentRowTarget(tabs, current, 'ArrowDown') || deviceFilter());
+      if (key === 'ArrowUp') {
+        const prev = findAdjacentRowTarget(tabs, current, 'ArrowUp');
+        return prev ? focus(prev) : true;
+      }
+      if (key === 'ArrowLeft') return focus(tabs.pop());
       return true;
     }
     if (current?.matches('[data-kind]')) {
@@ -127,7 +202,11 @@ export function attachNavigation(state, options = {}) {
     if (current?.matches('.scene-button')) {
       const scenes = [...state.sceneNodes.values()].filter(b => !b.disabled);
       const i = scenes.indexOf(/** @type {HTMLButtonElement} */ (current));
-      if (key === 'ArrowUp') return focus($('#orbit'));
+      if (key === 'ArrowUp') return focus(findAdjacentRowTarget(scenes, current, 'ArrowUp') || $('#orbit'));
+      if (key === 'ArrowDown') {
+        const next = findAdjacentRowTarget(scenes, current, 'ArrowDown');
+        return next ? focus(next) : true;
+      }
       if (key === 'ArrowLeft') return focus(scenes[Math.max(0, i - 1)]);
       if (key === 'ArrowRight') return focus(scenes[Math.min(scenes.length - 1, i + 1)]);
     }
