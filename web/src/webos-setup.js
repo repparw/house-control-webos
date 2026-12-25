@@ -1,3 +1,5 @@
+import { setDisabled } from './webos-ui.js';
+
 /**
  * @param {{
  *   connect: (credentials: { url: string, token: string }) => Promise<{ persisted?: boolean } | null | undefined>,
@@ -8,6 +10,7 @@
 export function createHASetupForm({ connect, onConnected = () => {}, document = globalThis.document }) {
   const form = document.createElement('form');
   form.className = 'login-form';
+  form.tabIndex = -1;
 
   const address = document.createElement('input');
   address.type = 'text';
@@ -46,7 +49,7 @@ export function createHASetupForm({ connect, onConnected = () => {}, document = 
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (submit.disabled) return;
-    submit.disabled = true;
+    setDisabled(submit, true, [form]);
     status.textContent = 'Connecting to Home Assistant…';
     try {
       const result = await connect({ url: address.value, token: token.value });
@@ -58,7 +61,8 @@ export function createHASetupForm({ connect, onConnected = () => {}, document = 
     } catch (error) {
       status.textContent = error.message;
     } finally {
-      submit.disabled = false;
+      setDisabled(submit, false);
+      if (document.activeElement === form && submit.isConnected !== false) submit.focus({ preventScroll: true });
     }
   });
   return form;

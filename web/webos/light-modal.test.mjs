@@ -577,3 +577,32 @@ test('light readouts expose polite status semantics and skip unchanged DOM write
   ui.sync();
   assert.equal(writes, 2);
 });
+
+test('sync moves focus to Back before disabling a focused action button', () => {
+  const state = {
+    on: true,
+    brightness: 0.5,
+    controlEnabled: true,
+    capabilities: { brightness: true, temp: false, color: false },
+  };
+  const ui = buildPanel(state);
+  const back = ui.panel.querySelector('[aria-label="Back"]');
+  const power = ui.panel.querySelector('.light-power');
+  const order = [];
+  const origFocus = back.focus.bind(back);
+  back.focus = () => {
+    order.push(`focus:back:powerDisabled=${power.disabled}`);
+    origFocus();
+  };
+
+  power.focus();
+  assert.equal(ui.doc.activeElement, power);
+
+  state.controlEnabled = false;
+  ui.sync();
+
+  assert.equal(power.disabled, true);
+  assert.equal(back.disabled, false);
+  assert.equal(ui.doc.activeElement, back);
+  assert.deepEqual(order, ['focus:back:powerDisabled=false']);
+});
