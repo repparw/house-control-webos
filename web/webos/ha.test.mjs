@@ -89,14 +89,10 @@ test('buffers updates during get_states and uses the newest timestamp', async ()
   class RacingSocket extends FakeSocket {
     send(text) {
       const msg = JSON.parse(text);
+      if (msg.type !== 'get_states') return super.send(text);
       this.sent.push(msg);
-      if (msg.type === 'auth') queueMicrotask(() => this.emit({ type: 'auth_ok' }));
-      else if (msg.type === 'subscribe_events') queueMicrotask(() => this.emit({
-        id: msg.id, type: 'result', success: true, result: null,
-      }));
-      else if (msg.type === 'get_states') queueMicrotask(() => {
-        const id = this.sent.find(x => x.type === 'subscribe_events').id;
-        this.emit({ type: 'event', id, event: { data: {
+      queueMicrotask(() => {
+        this.emit({ type: 'event', id: this.subscriptionId, event: { data: {
           entity_id: 'light.kitchen',
           new_state: { entity_id: 'light.kitchen', state: 'off', last_updated: '2026-11-22T18:03:00Z' },
         } } });
@@ -119,30 +115,20 @@ test('buffers updates during get_states and uses the newest timestamp', async ()
 });
 
 test('keeps newer authoritative events over older events and snapshots', async () => {
-  class OrderedSocket extends FakeSocket {
-    send(text) {
-      const msg = JSON.parse(text);
-      this.sent.push(msg);
-      if (msg.type === 'auth') queueMicrotask(() => this.emit({ type: 'auth_ok' }));
-      else if (msg.type === 'subscribe_events') queueMicrotask(() => this.emit({
-        id: msg.id, type: 'result', success: true, result: null,
-      }));
-      else if (msg.type === 'get_states') queueMicrotask(() => this.emit({
-        id: msg.id, type: 'result', success: true, result: [
-          { entity_id: 'light.kitchen', state: 'off', last_updated: '2026-11-22T18:00:00Z' },
-        ],
-      }));
-    }
-  }
+  FakeSocket.reset({
+    states: [
+      { entity_id: 'light.kitchen', state: 'off', last_updated: '2026-11-22T18:00:00Z' },
+    ],
+  });
   const seen = [];
-  const client = new HAConnection(OrderedSocket);
+  const client = new HAConnection(FakeSocket);
   await client.connect('192.168.0.20', 'a'.repeat(40), state => seen.push(state));
-  OrderedSocket.last.emit({ type: 'event', id: client.subscriptionId, event: {
+  FakeSocket.last.emit({ type: 'event', id: client.subscriptionId, event: {
     data: { entity_id: 'light.kitchen', new_state: {
       entity_id: 'light.kitchen', state: 'on', last_updated: '2026-11-22T18:00:02Z',
     } } },
   });
-  OrderedSocket.last.emit({ type: 'event', id: client.subscriptionId, event: {
+  FakeSocket.last.emit({ type: 'event', id: client.subscriptionId, event: {
     data: { entity_id: 'light.kitchen', new_state: {
       entity_id: 'light.kitchen', state: 'off', last_updated: '2026-11-22T18:00:01Z',
     } } },
@@ -187,10 +173,13 @@ test('pipelines get_states before subscribe_events resolves and reconciles racin
   class PipelinedSocket extends FakeSocket {
     send(text) {
       const msg = JSON.parse(text);
-      this.sent.push(msg);
-      if (msg.type === 'auth') queueMicrotask(() => this.emit({ type: 'auth_ok' }));
-      else if (msg.type === 'subscribe_events') subId = msg.id;
-      else if (msg.type === 'get_states') {
+      if (msg.type === 'subscribe_events') {
+        this.sent.push(msg);
+        subId = msg.id;
+        return;
+      }
+      if (msg.type === 'get_states') {
+        this.sent.push(msg);
         pipelined = !subscribed;
         queueMicrotask(() => {
           this.emit({ type: 'event', id: subId, event: { data: {
@@ -205,7 +194,9 @@ test('pipelines get_states before subscribe_events resolves and reconciles racin
             this.emit({ id: subId, type: 'result', success: true, result: null });
           });
         });
+        return;
       }
+      super.send(text);
     }
   }
   const seen = [];
@@ -222,14 +213,22 @@ test('does not invoke onState if subscribe_events rejects after get_states succe
   class FailingSubscribeSocket extends FakeSocket {
     send(text) {
       const msg = JSON.parse(text);
-      if (msg.type === 'auth') queueMicrotask(() => this.emit({ type: 'auth_ok' }));
-      else if (msg.type === 'subscribe_events') subId = msg.id;
-      else if (msg.type === 'get_states') queueMicrotask(() => {
-        this.emit({ id: msg.id, type: 'result', success: true, result: [
-          { entity_id: 'light.kitchen', state: 'on', last_updated: '2026-11-22T18:04:00Z' },
-        ] });
-        this.emit({ id: subId, type: 'result', success: false, error: { message: 'Subscription denied.' } });
-      });
+      if (msg.type === 'subscribe_events') {
+        this.sent.push(msg);
+        subId = msg.id;
+        return;
+      }
+      if (msg.type === 'get_states') {
+        this.sent.push(msg);
+        queueMicrotask(() => {
+          this.emit({ id: msg.id, type: 'result', success: true, result: [
+            { entity_id: 'light.kitchen', state: 'on', last_updated: '2026-11-22T18:04:00Z' },
+          ] });
+          this.emit({ id: subId, type: 'result', success: false, error: { message: 'Subscription denied.' } });
+        });
+        return;
+      }
+      super.send(text);
     }
   }
   const seen = [];
@@ -243,13 +242,10 @@ test('applies null-timestamp events in arrival order during staging', async () =
   class NullTimestampStagingSocket extends FakeSocket {
     send(text) {
       const msg = JSON.parse(text);
+      if (msg.type !== 'get_states') return super.send(text);
       this.sent.push(msg);
-      if (msg.type === 'auth') queueMicrotask(() => this.emit({ type: 'auth_ok' }));
-      else if (msg.type === 'subscribe_events') queueMicrotask(() => this.emit({
-        id: msg.id, type: 'result', success: true, result: null,
-      }));
-      else if (msg.type === 'get_states') queueMicrotask(() => {
-        const id = this.sent.find(x => x.type === 'subscribe_events').id;
+      queueMicrotask(() => {
+        const id = this.subscriptionId;
         // Timestamped event followed by a null-timestamp deletion: arrival order wins.
         this.emit({ type: 'event', id, event: { data: {
           entity_id: 'light.kitchen',
@@ -282,35 +278,25 @@ test('applies null-timestamp events in arrival order during staging', async () =
 });
 
 test('rejects stale events after deletion but accepts a newer live state', async () => {
-  class TimestampedSocket extends FakeSocket {
-    send(text) {
-      const msg = JSON.parse(text);
-      this.sent.push(msg);
-      if (msg.type === 'auth') queueMicrotask(() => this.emit({ type: 'auth_ok' }));
-      else if (msg.type === 'subscribe_events') queueMicrotask(() => this.emit({
-        id: msg.id, type: 'result', success: true, result: null,
-      }));
-      else if (msg.type === 'get_states') queueMicrotask(() => this.emit({
-        id: msg.id, type: 'result', success: true, result: [
-          { entity_id: 'light.kitchen', state: 'on', last_updated: '2026-11-22T18:05:00Z' },
-        ],
-      }));
-    }
-  }
+  FakeSocket.reset({
+    states: [
+      { entity_id: 'light.kitchen', state: 'on', last_updated: '2026-11-22T18:05:00Z' },
+    ],
+  });
   const seen = [];
-  const client = new HAConnection(TimestampedSocket);
+  const client = new HAConnection(FakeSocket);
   await client.connect('192.168.0.20', 'a'.repeat(40), state => seen.push(state));
-  TimestampedSocket.last.emit({ type: 'event', id: client.subscriptionId, event: {
+  FakeSocket.last.emit({ type: 'event', id: client.subscriptionId, event: {
     data: { entity_id: 'light.kitchen', new_state: null },
   } });
   assert.equal(seen.at(-1).state, 'unavailable');
-  TimestampedSocket.last.emit({ type: 'event', id: client.subscriptionId, event: {
+  FakeSocket.last.emit({ type: 'event', id: client.subscriptionId, event: {
     data: { entity_id: 'light.kitchen', new_state: {
       entity_id: 'light.kitchen', state: 'off', last_updated: '2026-11-22T18:04:00Z',
     } },
   } });
   assert.equal(seen.at(-1).state, 'unavailable');
-  TimestampedSocket.last.emit({ type: 'event', id: client.subscriptionId, event: {
+  FakeSocket.last.emit({ type: 'event', id: client.subscriptionId, event: {
     data: { entity_id: 'light.kitchen', new_state: {
       entity_id: 'light.kitchen', state: 'off', last_updated: '2026-11-22T18:06:00Z',
     } },
