@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   '@house-control/visuals@0.0.0':
-    hash: c324f5cc7fd2d46ad8d9d4017be90fc343917c78ed5c16f4b93727524a53ddf2
+    hash: be7a73ee05c7f996f47e6d67dfbec4920281bf0c5681d39361af64fec126b1d7
     path: patches/@house-control__visuals@0.0.0.patch
 
 importers:
@@ -15,7 +15,7 @@ importers:
     dependencies:
       '@house-control/visuals':
         specifier: github:repparw/house-control#4442ea5883529f66ad550ec5bb35a391dd138d30&path:web/packages/visuals
-        version: https://codeload.github.com/repparw/house-control/tar.gz/4442ea5883529f66ad550ec5bb35a391dd138d30#path:web/packages/visuals(patch_hash=c324f5cc7fd2d46ad8d9d4017be90fc343917c78ed5c16f4b93727524a53ddf2)(three@0.186.1)
+        version: https://codeload.github.com/repparw/house-control/tar.gz/4442ea5883529f66ad550ec5bb35a391dd138d30#path:web/packages/visuals(patch_hash=be7a73ee05c7f996f47e6d67dfbec4920281bf0c5681d39361af64fec126b1d7)(three@0.186.1)
       lucide:
         specifier: 0.544.0
         version: 0.544.0
@@ -1330,7 +1330,7 @@ snapshots:
       tslib: 2.9.1
     optional: true
 
-  '@house-control/visuals@https://codeload.github.com/repparw/house-control/tar.gz/4442ea5883529f66ad550ec5bb35a391dd138d30#path:web/packages/visuals(patch_hash=c324f5cc7fd2d46ad8d9d4017be90fc343917c78ed5c16f4b93727524a53ddf2)(three@0.186.1)':
+  '@house-control/visuals@https://codeload.github.com/repparw/house-control/tar.gz/4442ea5883529f66ad550ec5bb35a391dd138d30#path:web/packages/visuals(patch_hash=be7a73ee05c7f996f47e6d67dfbec4920281bf0c5681d39361af64fec126b1d7)(three@0.186.1)':
     dependencies:
       three: 0.186.1
 
