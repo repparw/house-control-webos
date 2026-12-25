@@ -146,9 +146,17 @@ export function attachNavigation(state, options = {}) {
     const deviceFilter = () => doc.querySelector('[data-kind="' + state.deviceKind + '"]');
     const firstDevice = () => $('#device-list')?.querySelector('button:not(:disabled)');
     const scene = () => [...state.sceneNodes.values()].find(b => b.classList.contains('active')) || [...state.sceneNodes.values()][0];
+    const roomTabs = () => [...doc.querySelectorAll('[data-room]')];
+    const isSyncStacked = (tabs, sync) => Boolean(
+      sync && tabs.length && findAdjacentRowTarget([sync], tabs[tabs.length - 1], 'ArrowDown'),
+    );
+    const headerUpTarget = () => {
+      const sync = $('.sync-button');
+      return isSyncStacked(roomTabs(), sync) ? sync : selectedRoom();
+    };
 
     if (!state.modal && current?.matches('[data-room]')) {
-      const tabs = [...doc.querySelectorAll('[data-room]')];
+      const tabs = roomTabs();
       const sync = $('.sync-button');
       const i = tabs.indexOf(current);
       if (key === 'ArrowDown') {
@@ -162,20 +170,23 @@ export function attachNavigation(state, options = {}) {
         return prev ? focus(prev) : true;
       }
       if (key === 'ArrowLeft') return focus(tabs[Math.max(0, i - 1)]);
-      if (key === 'ArrowRight') return focus(tabs[i + 1] || sync);
+      if (key === 'ArrowRight') {
+        if (i + 1 < tabs.length) return focus(tabs[i + 1]);
+        return isSyncStacked(tabs, sync) ? true : focus(sync);
+      }
     }
     if (!state.modal && current?.matches('.sync-button')) {
-      const tabs = [...doc.querySelectorAll('[data-room]')];
+      const tabs = roomTabs();
       if (key === 'ArrowDown') return focus(findAdjacentRowTarget(tabs, current, 'ArrowDown') || deviceFilter());
       if (key === 'ArrowUp') {
         const prev = findAdjacentRowTarget(tabs, current, 'ArrowUp');
         return prev ? focus(prev) : true;
       }
-      if (key === 'ArrowLeft') return focus(tabs.pop());
+      if (key === 'ArrowLeft') return isSyncStacked(tabs, current) ? true : focus(tabs.pop());
       return true;
     }
     if (current?.matches('[data-kind]')) {
-      if (key === 'ArrowUp') return focus(selectedRoom());
+      if (key === 'ArrowUp') return focus(headerUpTarget());
       if (key === 'ArrowDown') return focus(state.deviceKind === 'lights' ? $('#all-off') : firstDevice() || scene());
       const filters = [...doc.querySelectorAll('[data-kind]')];
       const i = filters.indexOf(current);
@@ -211,7 +222,7 @@ export function attachNavigation(state, options = {}) {
       if (key === 'ArrowRight') return focus(scenes[Math.min(scenes.length - 1, i + 1)]);
     }
     if (current?.matches('#orbit')) {
-      if (key === 'ArrowUp') return focus(selectedRoom());
+      if (key === 'ArrowUp') return focus(headerUpTarget());
       if (key === 'ArrowDown') return focus(scene());
       if (key === 'ArrowRight') return focus(firstDevice() || deviceFilter());
     }
