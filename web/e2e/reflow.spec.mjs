@@ -99,7 +99,7 @@ for (const viewport of [
   { width: 320, height: 256, stacked: true },
   { width: 1920, height: 1080, stacked: false },
 ]) {
-  test(`keeps header Tab focus order aligned with visual order at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+  test(`keeps header Tab and arrow-key focus order aligned with visual order at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await gotoApp(page);
 
@@ -115,6 +115,7 @@ for (const viewport of [
         isRoomTab: el.matches('.room-tab'),
         isSync: el.matches('.sync-button'),
         isOrbit: el.id === 'orbit',
+        isKind: el.matches('[data-kind]'),
         top: r.top + window.scrollY,
         bottom: r.bottom + window.scrollY,
         left: r.left + window.scrollX,
@@ -149,6 +150,58 @@ for (const viewport of [
     const orbit = await focusRect();
     expect(orbit.isOrbit).toBe(true);
     expect(orbit.top).toBeGreaterThan(sync.top);
+
+    // Remote arrow-key round trip matches stacked vs single-row TV layout.
+    if (viewport.stacked) {
+      const roomRows = await page.evaluate(() => {
+        const rows = [];
+        for (const el of document.querySelectorAll('.rooms .room-tab')) {
+          const r = el.getBoundingClientRect();
+          if (!rows.length || r.top >= rows[rows.length - 1] - 2) rows.push(r.bottom);
+          else rows[rows.length - 1] = Math.max(rows[rows.length - 1], r.bottom);
+        }
+        return rows.length;
+      });
+      await tabs.first().focus();
+      for (let row = 1; row < roomRows; row++) {
+        const before = await focusRect();
+        await page.keyboard.press('ArrowDown');
+        const after = await focusRect();
+        expect(after.isRoomTab).toBe(true);
+        expect(after.top).toBeGreaterThan(before.top);
+      }
+      await page.keyboard.press('ArrowDown');
+      expect((await focusRect()).isSync).toBe(true);
+      await page.keyboard.press('ArrowLeft');
+      expect((await focusRect()).isSync).toBe(true);
+      await page.keyboard.press('ArrowDown');
+      expect((await focusRect()).isKind).toBe(true);
+      await page.keyboard.press('ArrowUp');
+      expect((await focusRect()).isSync).toBe(true);
+      await page.keyboard.press('ArrowUp');
+      expect((await focusRect()).isRoomTab).toBe(true);
+      for (let row = 1; row < roomRows; row++) {
+        const before = await focusRect();
+        await page.keyboard.press('ArrowUp');
+        const after = await focusRect();
+        expect(after.isRoomTab).toBe(true);
+        expect(after.top).toBeLessThan(before.top);
+      }
+      await tabs.last().focus();
+      await page.keyboard.press('ArrowRight');
+      await expect(tabs.last()).toBeFocused();
+    } else {
+      await tabs.last().focus();
+      await page.keyboard.press('ArrowRight');
+      expect((await focusRect()).isSync).toBe(true);
+      await page.keyboard.press('ArrowLeft');
+      await expect(tabs.last()).toBeFocused();
+      await tabs.first().focus();
+      await page.keyboard.press('ArrowDown');
+      expect((await focusRect()).isKind).toBe(true);
+      await page.keyboard.press('ArrowUp');
+      await expect(tabs.first()).toBeFocused();
+    }
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);

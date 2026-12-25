@@ -85,22 +85,91 @@ export function attachNavigation(state, options = {}) {
     const deviceFilter = () => doc.querySelector('[data-kind="' + state.deviceKind + '"]');
     const firstDevice = () => $('#device-list')?.querySelector('button:not(:disabled)');
     const scene = () => [...state.sceneNodes.values()].find(b => b.classList.contains('active')) || [...state.sceneNodes.values()][0];
+    const roomTabs = () => [...doc.querySelectorAll('[data-room]')];
+    const isSyncStacked = (tabs, sync) => {
+      if (!sync || !tabs.length) return false;
+      const syncRect = sync.getBoundingClientRect();
+      if (!syncRect.width || !syncRect.height) return false;
+      const lastRect = tabs[tabs.length - 1].getBoundingClientRect();
+      return Boolean(lastRect.width && lastRect.height) && syncRect.y >= lastRect.y + lastRect.height - 1;
+    };
+    const groupRoomRows = (tabs) => {
+      /** @type {{ el: Element, rect: DOMRect }[][]} */
+      const rows = [];
+      let rowBottom = -Infinity;
+      for (const el of tabs) {
+        const rect = el.getBoundingClientRect();
+        if (!rect.width || !rect.height) continue;
+        if (!rows.length || rect.y >= rowBottom - 2) {
+          rows.push([{ el, rect }]);
+          rowBottom = rect.y + rect.height;
+        } else {
+          rows[rows.length - 1].push({ el, rect });
+          rowBottom = Math.max(rowBottom, rect.y + rect.height);
+        }
+      }
+      return rows;
+    };
+    const nearestInRow = (row, targetX) => {
+      let best = row[0];
+      let bestDist = Infinity;
+      for (const entry of row) {
+        const dist = Math.abs(entry.rect.x + entry.rect.width / 2 - targetX);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = entry;
+        }
+      }
+      return best.el;
+    };
+    const headerUpTarget = () => {
+      const sync = $('.sync-button');
+      return isSyncStacked(roomTabs(), sync) ? sync : selectedRoom();
+    };
 
     if (!state.modal && current?.matches('[data-room]')) {
-      const tabs = [...doc.querySelectorAll('[data-room]')];
+      const tabs = roomTabs();
       const i = tabs.indexOf(current);
-      if (key === 'ArrowDown') return focus(deviceFilter());
-      if (key === 'ArrowUp') return true;
       if (key === 'ArrowLeft') return focus(tabs[Math.max(0, i - 1)]);
-      if (key === 'ArrowRight') return focus(tabs[i + 1] || $('.sync-button'));
+      if (key === 'ArrowRight') {
+        if (i + 1 < tabs.length) return focus(tabs[i + 1]);
+        const sync = $('.sync-button');
+        return isSyncStacked(tabs, sync) ? true : focus(sync);
+      }
+      if (key === 'ArrowUp' || key === 'ArrowDown') {
+        if (tabs.length > 1) {
+          const rows = groupRoomRows(tabs);
+          const rowIndex = rows.findIndex(row => row.some(entry => entry.el === current));
+          const targetRow = rowIndex === -1 ? null : rows[rowIndex + (key === 'ArrowDown' ? 1 : -1)];
+          if (targetRow) {
+            const cur = rows[rowIndex].find(entry => entry.el === current);
+            return focus(nearestInRow(targetRow, cur.rect.x + cur.rect.width / 2));
+          }
+        }
+        if (key === 'ArrowUp') return true;
+        const sync = $('.sync-button');
+        return focus(isSyncStacked(tabs, sync) ? sync : deviceFilter());
+      }
     }
     if (!state.modal && current?.matches('.sync-button')) {
+      const tabs = roomTabs();
+      const stacked = isSyncStacked(tabs, current);
       if (key === 'ArrowDown') return focus(deviceFilter());
-      if (key === 'ArrowLeft') return focus([...doc.querySelectorAll('[data-room]')].pop());
+      if (key === 'ArrowUp') {
+        if (!stacked) return true;
+        const rows = groupRoomRows(tabs);
+        const lastRow = rows[rows.length - 1];
+        if (!lastRow) return true;
+        const sel = selectedRoom();
+        if (sel && lastRow.some(entry => entry.el === sel)) return focus(sel);
+        const syncRect = current.getBoundingClientRect();
+        return focus(nearestInRow(lastRow, syncRect.x + syncRect.width / 2));
+      }
+      if (key === 'ArrowLeft') return stacked ? true : focus(tabs.pop());
       return true;
     }
     if (current?.matches('[data-kind]')) {
-      if (key === 'ArrowUp') return focus(selectedRoom());
+      if (key === 'ArrowUp') return focus(headerUpTarget());
       if (key === 'ArrowDown') return focus(state.deviceKind === 'lights' ? $('#all-off') : firstDevice() || scene());
       const filters = [...doc.querySelectorAll('[data-kind]')];
       const i = filters.indexOf(current);
@@ -132,7 +201,7 @@ export function attachNavigation(state, options = {}) {
       if (key === 'ArrowRight') return focus(scenes[Math.min(scenes.length - 1, i + 1)]);
     }
     if (current?.matches('#orbit')) {
-      if (key === 'ArrowUp') return focus(selectedRoom());
+      if (key === 'ArrowUp') return focus(headerUpTarget());
       if (key === 'ArrowDown') return focus(scene());
       if (key === 'ArrowRight') return focus(firstDevice() || deviceFilter());
     }
