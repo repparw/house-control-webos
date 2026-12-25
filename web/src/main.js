@@ -5,7 +5,7 @@ import { normalize } from '@house-control/visuals/config';
 import { api } from './api.js';
 import { applyAppearance, getAppearanceMode, setAppearanceMode } from './webos-theme.js';
 import { attachLightRowInput } from './webos-light-modal.js';
-import { deviceStatus, el, setDisabled } from './webos-ui.js';
+import { deviceStatus, el, setDisabled, setHidden } from './webos-ui.js';
 import { createModalController } from './webos-modals.js';
 import { attachNavigation, stepZoom } from './webos-nav.js';
 import { TV_RENDERER_OPTIONS } from './vendor/three/tv.js';
@@ -192,10 +192,13 @@ function update() {
     const status = deviceStatus(s);
     if (status) n.detail.textContent += ' · ' + status;
     const c = s.capabilities;
-    n.adjust.hidden = !(c?.brightness || c?.temp || c?.color);
+    const adjustHidden = !(c?.brightness || c?.temp || c?.color);
+    const disabled = !s.controlEnabled;
+    const adjustFallbacks = () => [n.b, ...deviceFallbacks()];
     n.adjust.setAttribute('aria-label', `Adjust ${name}`);
-    setDisabled(n.b, !s.controlEnabled, deviceFallbacks);
-    setDisabled(n.adjust, !s.controlEnabled, deviceFallbacks);
+    setDisabled(n.b, disabled, () => deviceFallbacks().filter(node => node !== n.adjust));
+    setHidden(n.adjust, adjustHidden, adjustFallbacks);
+    setDisabled(n.adjust, disabled, adjustFallbacks);
   }
   for (const [id, n] of acNodes) {
     const s = store.state.acs[id]; if (!s) continue;

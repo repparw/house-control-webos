@@ -201,3 +201,52 @@ test('camera zoom bounds transfer keyboard focus to the opposite zoom button wit
   await expect(orbit).toHaveClass(/active/);
   await expect(toolbar).toBeVisible();
 });
+
+test('holding Enter past camera zoom bounds guards repeated activation on the opposite zoom button until release', async ({ page }) => {
+  await gotoApp(page);
+  const orbit = page.locator('#orbit');
+  const toolbar = page.locator('#camera-controls');
+  await orbit.click();
+  await expect(toolbar).toBeVisible();
+
+  const zoomIn = toolbar.getByRole('button', { name: 'Zoom in' });
+  const zoomOut = toolbar.getByRole('button', { name: 'Zoom out' });
+
+  // Hold Enter across the minZoom bound: 5th keydown transfers focus to Zoom out,
+  // and 6th/7th repeated keydowns must not immediately zoom back out before keyup.
+  await zoomIn.focus();
+  for (let i = 0; i < 5; i++) await page.keyboard.down('Enter');
+  await expect(zoomIn).toBeDisabled();
+  await expect(zoomOut).toBeFocused();
+
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await expect(zoomIn).toBeDisabled();
+  await expect(zoomOut).toBeFocused();
+  await expect(orbit).toHaveClass(/active/);
+  await expect(toolbar).toBeVisible();
+
+  await page.keyboard.up('Enter');
+
+  // After release, a fresh Enter press activates Zoom out and re-enables Zoom in.
+  await page.keyboard.press('Enter');
+  await expect(zoomIn).toBeEnabled();
+  await expect(zoomOut).toBeFocused();
+  await expect(orbit).toHaveClass(/active/);
+
+  // Same guard in reverse when holding Enter past maxZoom onto Zoom in.
+  for (let i = 0; i < 6; i++) await page.keyboard.down('Enter');
+  await expect(zoomOut).toBeDisabled();
+  await expect(zoomIn).toBeFocused();
+
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await expect(zoomOut).toBeDisabled();
+  await expect(zoomIn).toBeFocused();
+  await expect(orbit).toHaveClass(/active/);
+
+  await page.keyboard.up('Enter');
+  await page.keyboard.press('Enter');
+  await expect(zoomOut).toBeEnabled();
+  await expect(zoomIn).toBeFocused();
+});

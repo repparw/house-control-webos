@@ -1,7 +1,7 @@
 // Unit tests for shared UI, device status, and webOS back-key helpers.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deviceStatus, el, isBackKey, setDisabled } from '../src/webos-ui.js';
+import { deviceStatus, el, isBackKey, setDisabled, setHidden } from '../src/webos-ui.js';
 import { createHASetupForm } from '../src/webos-setup.js';
 import { createDocument } from './fake-dom.mjs';
 
@@ -88,6 +88,49 @@ test('setDisabled transfers focus to the first connected, visible, enabled fallb
   assert.equal(target.disabled, true);
   assert.equal(doc.activeElement, validFallback);
   assert.equal(lazyCalls, 1);
+});
+
+test('setHidden transfers focus before hiding and guards repeated activation until keyup or fresh press', () => {
+  const doc = createDocument();
+  const target = doc.createElement('button');
+  const fallback = doc.createElement('button');
+
+  const events = [];
+  const origFocus = fallback.focus.bind(fallback);
+  fallback.focus = () => {
+    events.push({ focusedBeforeHide: !target.hidden });
+    origFocus();
+  };
+
+  target.focus();
+  setHidden(target, true, [fallback]);
+  assert.equal(target.hidden, true);
+  assert.equal(doc.activeElement, fallback);
+  assert.deepEqual(events, [{ focusedBeforeHide: true }]);
+
+  // Repeated Enter on the newly focused fallback is prevented until keyup.
+  let prevented = 0;
+  fallback.dispatchEvent({ type: 'keydown', key: 'Enter', repeat: true, preventDefault() { prevented += 1; } });
+  assert.equal(prevented, 1);
+
+  // Non-activation keys do not disarm the guard.
+  fallback.dispatchEvent({ type: 'keydown', key: 'ArrowLeft', repeat: false, preventDefault() { prevented += 1; } });
+  fallback.dispatchEvent({ type: 'keyup', key: 'ArrowLeft' });
+  fallback.dispatchEvent({ type: 'keydown', key: 'Enter', repeat: true, preventDefault() { prevented += 1; } });
+  assert.equal(prevented, 2);
+
+  // Releasing Enter disarms the guard.
+  fallback.dispatchEvent({ type: 'keyup', key: 'Enter' });
+  fallback.dispatchEvent({ type: 'keydown', key: 'Enter', repeat: true, preventDefault() { prevented += 1; } });
+  assert.equal(prevented, 2);
+
+  // A fresh non-repeat Enter press is allowed and disarms the guard for subsequent repeats.
+  setHidden(target, false);
+  target.focus();
+  setDisabled(target, true, [fallback]);
+  fallback.dispatchEvent({ type: 'keydown', key: 'Enter', repeat: false, preventDefault() { prevented += 1; } });
+  fallback.dispatchEvent({ type: 'keydown', key: 'Enter', repeat: true, preventDefault() { prevented += 1; } });
+  assert.equal(prevented, 2);
 });
 
 test('createHASetupForm holds focus on form while submitting and restores submit focus after failure', async () => {
