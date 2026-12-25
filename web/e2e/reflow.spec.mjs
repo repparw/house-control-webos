@@ -93,3 +93,64 @@ test('preserves TV two-column layout and modal widths at 1920x1080', async ({ pa
   const width = await page.evaluate(() => document.querySelector('.sync-panel').getBoundingClientRect().width);
   expect(Math.abs(width - 52 * tv.rem)).toBeLessThanOrEqual(2);
 });
+
+for (const viewport of [
+  { width: 320, height: 640, stacked: true },
+  { width: 320, height: 256, stacked: true },
+  { width: 1920, height: 1080, stacked: false },
+]) {
+  test(`keeps header Tab focus order aligned with visual order at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await gotoApp(page);
+
+    const tabs = page.locator('.rooms .room-tab');
+    const tabCount = await tabs.count();
+    expect(tabCount).toBeGreaterThan(0);
+    await expect(tabs.first()).toBeFocused();
+
+    const focusRect = () => page.evaluate(() => {
+      const el = document.activeElement;
+      const r = el.getBoundingClientRect();
+      return {
+        isRoomTab: el.matches('.room-tab'),
+        isSync: el.matches('.sync-button'),
+        isOrbit: el.id === 'orbit',
+        top: r.top + window.scrollY,
+        bottom: r.bottom + window.scrollY,
+        left: r.left + window.scrollX,
+        right: r.right + window.scrollX,
+      };
+    });
+
+    let prev = await focusRect();
+    expect(prev.isRoomTab).toBe(true);
+
+    for (let i = 1; i < tabCount; i++) {
+      await page.keyboard.press('Tab');
+      const next = await focusRect();
+      expect(next.isRoomTab).toBe(true);
+      expect(next.top).toBeGreaterThanOrEqual(prev.top - 1);
+      prev = next;
+    }
+
+    await page.keyboard.press('Tab');
+    const sync = await focusRect();
+    expect(sync.isSync).toBe(true);
+    if (viewport.stacked) {
+      const roomsBottom = await page.locator('.rooms').evaluate((el) => el.getBoundingClientRect().bottom + window.scrollY);
+      expect(sync.top).toBeGreaterThanOrEqual(roomsBottom - 1);
+      expect(sync.right).toBeLessThanOrEqual(viewport.width);
+    } else {
+      expect(Math.abs(sync.top - prev.top)).toBeLessThanOrEqual(8);
+      expect(sync.left).toBeGreaterThanOrEqual(prev.right - 1);
+    }
+
+    await page.keyboard.press('Tab');
+    const orbit = await focusRect();
+    expect(orbit.isOrbit).toBe(true);
+    expect(orbit.top).toBeGreaterThan(sync.top);
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+}
