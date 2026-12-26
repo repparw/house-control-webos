@@ -20,7 +20,10 @@ fn sample() -> Value {
 fn demo() -> Value {
     let mut data = sample();
     data["updatedAtMs"] = json!(1000000);
-    json!({"feeds":{"demo":data},"status":{"feeds":{"demo":{"stale":false,"updated":1000}}}})
+    json!({
+        "feeds":{"demo":data},
+        "status":{"feeds":{"demo":{"stale":false,"updated":1000}},"images":{"plan":{"stale":false}}}
+    })
 }
 
 fn items(frame: &Frame) -> Vec<&Item> {
@@ -51,13 +54,30 @@ fn preview_and_house_are_read_only() {
     host["status"]["feeds"]["house"] = json!({"stale":false,"updated":1000});
     let live = render(Value::Null, host.clone());
     assert_eq!(items(&live)[1].label, "Kitchen · Off");
+    let marker = |frame: &Frame, index: usize| {
+        let Line::Layout { kind, items, .. } = &frame.rows[0] else {
+            panic!()
+        };
+        assert_eq!(kind, "stack");
+        assert_eq!(items.len(), 3);
+        let Line::Row(row) = &items[index] else {
+            panic!()
+        };
+        row.items[0].color.clone()
+    };
+    assert_ne!(marker(&live, 1), marker(&live, 2));
+    host["feeds"]["house"]["lights"][0]["on"] = json!(false);
+    assert_eq!(
+        marker(&render(Value::Null, host.clone()), 1),
+        marker(&live, 2)
+    );
     read_only(&live);
     host["feeds"]["house"] = Value::Null;
     read_only(&render(Value::Null, host));
 }
 
 #[test]
-fn stable_rows_and_markers_follow_confirmed_state() {
+fn demo_rows_follow_confirmed_state_without_marker_overlays() {
     let mut host = demo();
     let first = render(Value::Null, host.clone());
     let rows = items(&first);
@@ -65,23 +85,12 @@ fn stable_rows_and_markers_follow_confirmed_state() {
     assert_eq!(rows[0].id, "living_room");
     assert_eq!(rows[0].action.as_deref(), Some("demo_living_room_off"));
     assert_eq!(rows[1].action.as_deref(), Some("demo_kitchen_on"));
-    let colors = |frame: &Frame| {
-        let Line::Layout { kind, items, .. } = &frame.rows[0] else {
-            panic!()
-        };
-        assert_eq!(kind, "stack");
-        assert_eq!(items.len(), 3);
-        items
-            .iter()
-            .skip(1)
-            .map(|line| {
-                let Line::Row(row) = line else { panic!() };
-                row.items[0].color.clone()
-            })
-            .collect::<Vec<_>>()
+    let Line::Row(plan) = &first.rows[0] else {
+        panic!()
     };
-    let before = colors(&first);
-    assert_ne!(before[0], before[1]);
+    assert_eq!(plan.items[0].value, "plan");
+    assert_eq!(plan.items[0].width, Some(144.));
+    assert_eq!(plan.items[0].height, Some(86.));
     host["state"] = first.state.unwrap();
     host["feeds"]["demo"]["lights"][0]["on"] = json!(false);
     host["feeds"]["demo"]["lights"]
@@ -98,7 +107,17 @@ fn stable_rows_and_markers_follow_confirmed_state() {
         items(&confirmed)[0].action.as_deref(),
         Some("demo_living_room_on")
     );
-    assert_eq!(colors(&confirmed)[0], before[1]);
+    assert_eq!(items(&confirmed)[0].label, "Living room · Off");
+}
+
+#[test]
+fn stale_demo_feed_or_image_hides_the_render() {
+    for path in ["/status/feeds/demo/stale", "/status/images/plan/stale"] {
+        let mut host = demo();
+        *host.pointer_mut(path).unwrap() = json!(true);
+        let frame = render(Value::Null, host);
+        assert!(matches!(&frame.rows[0], Line::Row(row) if row.items[0].kind == "text"));
+    }
 }
 
 #[test]
