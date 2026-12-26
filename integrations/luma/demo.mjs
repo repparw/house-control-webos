@@ -3,7 +3,8 @@ import { createServer } from 'node:http'
 import { isIPv4 } from 'node:net'
 import preview from './preview.json' with { type: 'json' }
 
-const plan = readFileSync(new URL('./plan.png', import.meta.url))
+const plans = new Map(['00', '01', '10', '11'].map(key =>
+  [key, readFileSync(new URL(`./plan-${key}.png`, import.meta.url))]))
 const commands = new Map()
 for (const { id } of preview.lights) {
   for (const value of ['on', 'off']) {
@@ -32,7 +33,9 @@ export function demoServer() {
     }
     if (req.method === 'GET' && req.url === '/plan.png') {
       res.writeHead(200, { 'Content-Type': 'image/png' })
-      return res.end(plan)
+      const key = ['living_room', 'kitchen'].map(id =>
+        Number(data.lights.find(light => light.id === id).on)).join('')
+      return res.end(plans.get(key))
     }
     const command = commands.get(req.url)
     if (req.method !== 'POST' || !command) return res.writeHead(404).end()

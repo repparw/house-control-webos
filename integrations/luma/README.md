@@ -2,8 +2,8 @@
 
 Import [the 2×2 widget](house-control-status.lua) separately from the webOS IPK.
 It uses the [Luma v3.26.0 SDK](https://github.com/ecklf/lg-luma/blob/v3.26.0/WIDGETS.md).
-The two rooms and [floor plan](plan.png) are fictional. Amber means on, gray
-means off. Each room has a focusable text row even if its reading is missing.
+The [two-room apartment](plan-10.png) is fictional. Each room has a focusable
+text row even if its reading is missing.
 
 ## Preview without a server
 
@@ -18,6 +18,12 @@ The optional Node 24 server holds two booleans in memory. It has no credentials,
 forwarding or connection to Home Assistant. Running `node demo.mjs` here binds
 only loopback for local testing. Luma's LAN mode requires a private IPv4 address.
 
+The demo serves one of four pre-rendered views at `/plan.png`. The digits in
+`plan-10.png` mean Living room on and Kitchen off, in that order. The views
+come from the House Control webOS renderer at 800×480, reduced offline with
+Luma’s `thumbnail(320, 280)` filter to 320×192. Each PNG fits within 256 KiB.
+The widget hides the demo view if the feed or image is stale.
+
 For an authorized test on an isolated network, run
 `node demo.mjs <local-private-IPv4>` on the test computer. Anyone who can reach
 port 8787 can change the fictional lights. Stop with Ctrl+C to discard the state.
@@ -28,8 +34,8 @@ port 8787 can change the fictional lights. Stop with Ctrl+C to discard the state
 2. Bind the printed **actions** object only to this demo. Move focus with
    Up/Down. The server should log nothing. Press OK once on Kitchen and expect
    one `demo_kitchen_on`. Luma locks pending requests and refreshes after success.
-   The marker and row change only on a fresh reading. An identical POST sets
-   the same value again.
+   The room lighting and text should match after refresh. Repeating the same
+   POST sets the same value again.
 3. Stop the server and wait for a failed refresh. Stale rows cannot act.
    Restarting the server should restore the initial readings without replaying OK.
 
