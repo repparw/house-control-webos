@@ -22,9 +22,11 @@ test('Explore in 3D supports keyboard orbit, zoom (+/-), reset (0), and exit', a
   await gotoApp(page);
 
   const orbit = page.locator('#orbit');
+  const toolbar = page.locator('#camera-controls');
   await expect(orbit).not.toHaveClass(/active/);
   await orbit.click();
   await expect(orbit).toHaveClass(/active/);
+  await expect(orbit).toBeFocused();
 
   // Wait for the intro camera sweep to truly settle across multiple rendered frames.
   const initial = await waitSettled(page);
@@ -33,10 +35,43 @@ test('Explore in 3D supports keyboard orbit, zoom (+/-), reset (0), and exit', a
   await expect.poll(async () => moved(initial, await readPoint(page)), { timeout: 10_000 }).toBeGreaterThan(0.005);
 
   const zoomedIn = await readPoint(page);
+  const rotateLeft = toolbar.getByRole('button', { name: 'Rotate left' });
+  await rotateLeft.focus();
+  await expect(rotateLeft).toBeFocused();
   await page.keyboard.press('-');
   await page.keyboard.press('-');
   await page.keyboard.press('-');
   await expect.poll(async () => moved(zoomedIn, await readPoint(page)), { timeout: 10_000 }).toBeGreaterThan(0.005);
+
+  // Focusing a room tab outside .stage-controls must ignore +, -, and 0.
+  const awayFromInitial = await waitSettled(page);
+  expect(moved(initial, awayFromInitial)).toBeGreaterThan(0.005);
+  const roomTab = page.locator('[data-room="all"]');
+  await roomTab.focus();
+  await expect(roomTab).toBeFocused();
+  for (const key of ['+', '-', '0']) {
+    await page.keyboard.press(key);
+  }
+  const afterRoomTabKeys = await waitSettled(page);
+  expect(moved(awayFromInitial, afterRoomTabKeys)).toBeLessThan(0.005);
+  expect(moved(initial, afterRoomTabKeys)).toBeGreaterThan(0.005);
+  await expect(roomTab).toBeFocused();
+
+  // Ctrl/Meta with +, -, and 0 on #orbit must not prevent default (browser zoom passthrough).
+  await orbit.focus();
+  await expect(orbit).toBeFocused();
+  const preventedWithModifiers = await page.evaluate(() => {
+    const results = [];
+    for (const mod of ['ctrlKey', 'metaKey']) {
+      for (const key of ['+', '-', '0']) {
+        const event = new KeyboardEvent('keydown', { key, [mod]: true, bubbles: true, cancelable: true });
+        document.activeElement?.dispatchEvent(event);
+        results.push({ mod, key, prevented: event.defaultPrevented });
+      }
+    }
+    return results;
+  });
+  expect(preventedWithModifiers.filter(r => r.prevented)).toEqual([]);
 
   await page.keyboard.press('0');
   await expect.poll(async () => moved(initial, await readPoint(page)), { timeout: 15_000 }).toBeLessThan(0.005);
