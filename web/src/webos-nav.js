@@ -165,8 +165,7 @@ export function attachNavigation(state, options = {}) {
         return focus(next || deviceFilter());
       }
       if (key === 'ArrowUp') {
-        const prev = findAdjacentRowTarget(tabs, current, 'ArrowUp')
-          || (sync ? findAdjacentRowTarget([sync], current, 'ArrowUp') : null);
+        const prev = findAdjacentRowTarget(tabs, current, 'ArrowUp');
         return prev ? focus(prev) : true;
       }
       if (key === 'ArrowLeft') return focus(tabs[Math.max(0, i - 1)]);
@@ -177,7 +176,7 @@ export function attachNavigation(state, options = {}) {
     }
     if (!state.modal && current?.matches('.sync-button')) {
       const tabs = roomTabs();
-      if (key === 'ArrowDown') return focus(findAdjacentRowTarget(tabs, current, 'ArrowDown') || deviceFilter());
+      if (key === 'ArrowDown') return focus(deviceFilter());
       if (key === 'ArrowUp') {
         const prev = findAdjacentRowTarget(tabs, current, 'ArrowUp');
         return prev ? focus(prev) : true;
