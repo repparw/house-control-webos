@@ -1083,6 +1083,11 @@ button:where(
   font-size: .95rem;
 }
 
+.login-form input::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+
 .login-form input:focus {
   outline: 3px solid var(--text);
 }
