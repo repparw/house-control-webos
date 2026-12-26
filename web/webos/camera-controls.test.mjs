@@ -17,6 +17,61 @@ test('stepZoom steps cleanly and clamps to TV_RENDERER_OPTIONS.zoomRange', () =>
 
 test('attachNavigation routes orbit, zoom, reset, and Enter/Escape keys while orbiting', () => {
   let onKeyDown;
+  const stageControl = { closest: sel => (sel === '.stage-controls' ? {} : null) };
+  const doc = {
+    activeElement: stageControl,
+    addEventListener: (_type, fn) => { onKeyDown = fn; },
+    removeEventListener() {},
+    querySelector: () => null,
+  };
+  const calls = [];
+  const state = {
+    app: /** @type {any} */ ({ querySelectorAll: () => [] }),
+    sceneNodes: new Map(),
+    modal: null,
+    room: 'all',
+    deviceKind: 'lights',
+    orbiting: true,
+    world: { orbit: (dx, dy) => calls.push(['orbit', dx, dy]) },
+    zoomIn: () => calls.push(['zoomIn']),
+    zoomOut: () => calls.push(['zoomOut']),
+    resetView: () => calls.push(['resetView']),
+    closeModal() {},
+    selectRoom() {},
+  };
+
+  const nav = attachNavigation(state, { document: /** @type {any} */ (doc), window: /** @type {any} */ ({ close() {} }) });
+  const press = (key, extra = {}) => {
+    let prevented = false;
+    onKeyDown({ key, ...extra, preventDefault() { prevented = true; } });
+    return prevented;
+  };
+
+  for (const [key, extra] of [
+    ['ArrowLeft', {}],
+    ['ArrowUp', {}],
+    ['+', { shiftKey: true }],
+    ['=', {}],
+    ['-', {}],
+    ['_', { shiftKey: true }],
+    ['0', {}],
+  ]) {
+    assert.equal(press(key, extra), true);
+  }
+  assert.deepEqual(calls, [['orbit', -4, 0], ['orbit', 0, 3], ['zoomIn'], ['zoomIn'], ['zoomOut'], ['zoomOut'], ['resetView']]);
+
+  assert.equal(press('Enter'), true);
+  assert.equal(state.orbiting, false);
+
+  state.orbiting = true;
+  assert.equal(press('Escape'), true);
+  assert.equal(state.orbiting, false);
+  nav.detach();
+});
+
+test('attachNavigation ignores 3D character shortcuts outside .stage-controls or with non-shift modifiers', () => {
+  let onKeyDown;
+  const stageControl = { closest: sel => (sel === '.stage-controls' ? {} : null) };
   const doc = {
     activeElement: null,
     addEventListener: (_type, fn) => { onKeyDown = fn; },
@@ -40,21 +95,42 @@ test('attachNavigation routes orbit, zoom, reset, and Enter/Escape keys while or
   };
 
   const nav = attachNavigation(state, { document: /** @type {any} */ (doc), window: /** @type {any} */ ({ close() {} }) });
-  const press = key => {
+  const press = (key, extra = {}) => {
     let prevented = false;
-    onKeyDown({ key, preventDefault() { prevented = true; } });
+    onKeyDown({ key, ...extra, preventDefault() { prevented = true; } });
     return prevented;
   };
 
-  for (const key of ['ArrowLeft', 'ArrowUp', '+', '=', '-', '_', '0']) assert.equal(press(key), true);
-  assert.deepEqual(calls, [['orbit', -4, 0], ['orbit', 0, 3], ['zoomIn'], ['zoomIn'], ['zoomOut'], ['zoomOut'], ['resetView']]);
+  const keys = ['+', '=', '-', '_', '0'];
 
-  assert.equal(press('Enter'), true);
-  assert.equal(state.orbiting, false);
+  // Focus outside .stage-controls: null, body (no closest), or another control.
+  for (const active of [null, { tagName: 'BODY' }, { closest: () => null }]) {
+    doc.activeElement = active;
+    for (const key of keys) {
+      assert.equal(press(key), false);
+    }
+  }
 
-  state.orbiting = true;
-  assert.equal(press('Escape'), true);
-  assert.equal(state.orbiting, false);
+  // Non-shift modifiers, defaultPrevented, or IME composition while focused inside .stage-controls.
+  doc.activeElement = stageControl;
+  for (const extra of [
+    { ctrlKey: true },
+    { metaKey: true },
+    { altKey: true },
+    { defaultPrevented: true },
+    { isComposing: true },
+    { keyCode: 229 },
+  ]) {
+    for (const key of keys) {
+      assert.equal(press(key, extra), false);
+    }
+  }
+  assert.deepEqual(calls, []);
+
+  // Shift alone still allows + and _ while focused inside .stage-controls.
+  assert.equal(press('+', { shiftKey: true }), true);
+  assert.equal(press('_', { shiftKey: true }), true);
+  assert.deepEqual(calls, [['zoomIn'], ['zoomOut']]);
   nav.detach();
 });
 
