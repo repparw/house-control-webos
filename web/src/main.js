@@ -35,7 +35,20 @@ let toastTimer, reportedOperation;
 const appVersion = () => bundle?.appVersion || (typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '');
 // Small TV chips (2 GB, 4 cores) draw the 3D view at a lower internal resolution; the UI stays sharp.
 const RES = (navigator.deviceMemory || 4) <= 2 || (navigator.hardwareConcurrency || 8) <= 4 ? 0.62 : 1;
-function toast(message) { const n = $('#toast'); if (!n) return; n.textContent = message; n.classList.add('visible'); clearTimeout(toastTimer); toastTimer = setTimeout(() => n.classList.remove('visible'), 4500); }
+function ensureToast() {
+  let node = $('#toast');
+  if (!node) {
+    node = el('div', 'toast');
+    node.id = 'toast';
+    node.setAttribute('role', 'status');
+    node.setAttribute('aria-live', 'polite');
+    node.setAttribute('aria-atomic', 'true');
+    document.body.append(node);
+  }
+  return node;
+}
+ensureToast();
+function toast(message) { const n = ensureToast(); n.textContent = message; n.classList.add('visible'); clearTimeout(toastTimer); toastTimer = setTimeout(() => n.classList.remove('visible'), 4500); }
 function sameValue(a, b) {
   if (Object.is(a, b)) return true;
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
@@ -330,8 +343,7 @@ function render() {
   for (const s of config.scenes) { const b = button(s.name, sceneIcon(s), () => command({ kind: 'scene', id: s.id }), 'scene-button'); sceneList.append(b); sceneNodes.set(s.id, b); }
   if (!config.scenes.length) sceneList.append(el('p', 'empty', 'No scenes in this floor plan. Add scenes in your floor-plan JSON.'));
   scenes.append(sceneTitle, sceneList);
-  const toastNode = el('div', 'toast'); toastNode.id = 'toast'; toastNode.setAttribute('role', 'status');
-  app.append(header, layout, scenes, toastNode);
+  app.append(header, layout, scenes);
   renderDevices(); update(); tickClock();
   requestAnimationFrame(() => /** @type {HTMLElement | null} */ (tabs.querySelector('button'))?.focus({ preventScroll: true }));
   window.__houseTV = { get config() { return config; }, get state() { return store.state; }, get online() { return online; }, get world() { return world; }, command, selectRoom };

@@ -158,3 +158,53 @@ test('failed Home Assistant setup preserves modal focus and Tab order on Connect
   await page.keyboard.press('Tab');
   expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Import floor plan JSON');
 });
+
+test('toast live region stays on document.body outside inert #app across modals and rebootHome', async ({ page }) => {
+  await gotoApp(page);
+
+  const toast = page.locator('body > #toast');
+  await expect(toast).toHaveCount(1);
+  await expect(page.locator('#app #toast')).toHaveCount(0);
+  await expect(toast).toHaveAttribute('role', 'status');
+  await expect(toast).toHaveAttribute('aria-live', 'polite');
+  await expect(toast).toHaveAttribute('aria-atomic', 'true');
+
+  // Opening a modal marks #app inert and aria-hidden, but #toast remains exposed on document.body.
+  await openSettings(page);
+  const modalToastState = await page.evaluate(() => {
+    const app = document.querySelector('#app');
+    const toastEl = document.querySelector('#toast');
+    return {
+      appInert: Boolean(app?.inert),
+      appAriaHidden: app?.getAttribute('aria-hidden'),
+      toastParentTag: toastEl?.parentElement?.tagName,
+      inApp: Boolean(app?.contains(toastEl)),
+      hiddenOrInertAncestor: Boolean(toastEl?.closest('[inert], [aria-hidden="true"]')),
+    };
+  });
+  expect(modalToastState).toEqual({
+    appInert: true,
+    appAriaHidden: 'true',
+    toastParentTag: 'BODY',
+    inApp: false,
+    hiddenOrInertAncestor: false,
+  });
+
+  // Triggering rebootHome() via Reset bundled demo keeps a single #toast on document.body.
+  await page.getByRole('button', { name: 'Reset bundled demo' }).click();
+  await expect(page.locator('#webos-confirm-description')).toBeVisible();
+  await page.getByRole('button', { name: 'Reset bundled demo' }).click();
+  await expectAppInteractive(page);
+
+  await expect(page.locator('#toast')).toHaveCount(1);
+  await expect(toast).toHaveCount(1);
+  await expect(page.locator('#app #toast')).toHaveCount(0);
+  await expect(toast).toHaveAttribute('role', 'status');
+  await expect(toast).toHaveAttribute('aria-live', 'polite');
+  await expect(toast).toHaveAttribute('aria-atomic', 'true');
+
+  // Live announcements continue working after rebootHome().
+  await page.locator('#orbit').click();
+  await expect(toast).toHaveClass(/\bvisible\b/);
+  await expect(toast).toContainText('Arrow keys rotate');
+});
