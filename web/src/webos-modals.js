@@ -315,7 +315,7 @@ export function createModalController(deps) {
           message,
           isActive,
           title: 'Replace floor plan',
-          description: `Replace the current floor plan with “${preview.plan.name}”?`,
+          description: `“${preview.plan.name}” will replace the floor plan on this TV, including device links and scenes.`,
           descriptionId: 'webos-import-description',
           confirmLabel: 'Replace floor plan',
           confirmIcon: 'Check',
@@ -360,7 +360,7 @@ export function createModalController(deps) {
         confirmAction({
           ...context,
           title: 'Disconnect Home Assistant',
-          description: 'Disconnect Home Assistant and remove saved credentials from this TV?',
+          description: 'This TV will forget your Home Assistant credentials and keep your floor plan.',
           confirmLabel: 'Disconnect Home Assistant',
           confirmIcon: 'Power',
           returnFocus: disconnectButton,
@@ -382,7 +382,7 @@ export function createModalController(deps) {
         },
         async onConnected({ persisted }) {
           await rebootHome();
-          toast(persisted ? 'Connected. Credentials saved securely.' : 'Connected for this session. Protected storage unavailable.');
+          toast(persisted ? 'Connected. Credentials saved securely.' : 'Connected for this session. This TV couldn’t save your credentials.');
         },
       }));
     }
@@ -391,7 +391,7 @@ export function createModalController(deps) {
       confirmAction({
         ...context,
         title: 'Reset bundled demo',
-        description: 'Reset to the bundled demo? This removes the saved floor plan, cached state, and Home Assistant credentials.',
+        description: 'Returning to the demo disconnects this TV from Home Assistant. It clears the saved floor plan, cached device states and credentials.',
         confirmLabel: 'Reset bundled demo',
         confirmIcon: 'RefreshCw',
         returnFocus: resetButton,

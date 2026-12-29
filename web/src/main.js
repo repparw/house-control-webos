@@ -113,7 +113,7 @@ function renderDevices() {
   }
   $('#device-count').textContent = String(lights.length + acs.length);
   $('#all-off').hidden = deviceKind !== 'lights';
-  if (!lights.length && !acs.length) list.append(el('p', 'empty', 'No devices in this category. Try another room or import an updated floor plan.'));
+  if (!lights.length && !acs.length) list.append(el('p', 'empty', 'No matching devices. Try another category or room.'));
   for (const d of acs) {
     const unitName = store.state.acs[d.id]?.displayName || d.name;
     const card = el('section', 'climate-card');
@@ -296,7 +296,7 @@ function render() {
   caption.append(title, summary, status);
   const canvas = el('canvas'); canvas.id = 'world'; canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'Interactive 3D home model');
   const stageControls = el('div', 'stage-controls');
-  const orbit = button('Explore in 3D', 'Rotate3d', () => { setOrbiting(!orbiting); toast(orbiting ? 'Arrow keys rotate · +/- zoom · 0 reset · OK or Back to finish' : 'Remote navigation'); }, 'orbit-button'); orbit.id = 'orbit'; orbit.setAttribute('aria-pressed', 'false');
+  const orbit = button('Explore in 3D', 'Rotate3d', () => { setOrbiting(!orbiting); toast(orbiting ? 'Arrow keys rotate · +/- zoom · 0 reset · Back to finish' : 'Remote navigation'); }, 'orbit-button'); orbit.id = 'orbit'; orbit.setAttribute('aria-pressed', 'false');
   const cameraControls = el('div', 'camera-controls'); cameraControls.id = 'camera-controls'; cameraControls.setAttribute('role', 'toolbar'); cameraControls.setAttribute('aria-label', '3D camera controls'); cameraControls.hidden = true;
   const cameraButton = (label, name, action) => button(label, name, action, 'camera-button icon-button');
   zoomInButton = cameraButton('Zoom in', 'Plus', () => setCameraZoom(cameraZoom - 0.1));
@@ -361,7 +361,7 @@ function showSetup(error) {
   zoomInButton = null; zoomOutButton = null;
   app.replaceChildren();
   const box = el('div', 'setup');
-  box.append(icon('House', 58), el('h1', '', 'House Control for webOS'), el('p', '', 'Could not load your home. Retry or open Settings to import a floor plan and connect Home Assistant.'), el('p', 'setup-error', error.message), button('Try again', 'RefreshCw', () => location.reload(), 'primary'));
+  box.append(icon('House', 58), el('h1', '', 'House Control for webOS'), el('p', '', 'Could not load your home.'), el('p', 'setup-error', error.message), button('Try again', 'RefreshCw', () => location.reload(), 'primary'));
   app.append(box);
   /** @type {HTMLElement | null} */ (box.querySelector('button'))?.focus();
 }
@@ -380,5 +380,5 @@ boot().then(async () => {
   try {
     const saved = await savedCredentials;
     if (saved) await api('/api/webos/ha/connect', saved);
-  } catch { toast('Could not restore the Home Assistant connection. Open Settings.'); }
+  } catch { toast('Could not reconnect to Home Assistant.'); }
 });

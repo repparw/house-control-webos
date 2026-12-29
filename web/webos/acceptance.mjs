@@ -263,7 +263,7 @@ async function exercise({ send, events }, url, fixture) {
   // Setting the file through CDP drives the normal input/change and confirmation flow.
   await send('DOM.setFileInputFiles', { nodeId, files: [fixture] });
   await until('import confirmation', () => focusIs('Cancel'));
-  assert.ok(await textIs('#webos-import-description', 'Replace the current floor plan with “Two-floor acceptance home”?'));
+  assert.ok(await textIs('#webos-import-description', '“Two-floor acceptance home” will replace the floor plan on this TV, including device links and scenes.'));
   await move('ArrowRight', 39, 'Replace floor plan');
   await press('Enter', 13);
   await until('imported room tabs and reset focus', async () =>

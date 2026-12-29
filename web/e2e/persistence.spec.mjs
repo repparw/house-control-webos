@@ -80,7 +80,7 @@ test('confirms Reset bundled demo before deleting saved floor plan and cached st
   await resetTrigger.click();
   const dialog = page.locator('.modal-backdrop');
   await expect(dialog).toHaveAttribute('aria-describedby', 'webos-confirm-description');
-  await expect(page.locator('#webos-confirm-description')).toContainText('saved floor plan, cached state, and Home Assistant credentials');
+  await expect(page.locator('#webos-confirm-description')).toContainText('saved floor plan, cached device states and credentials');
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
 
   await page.getByRole('button', { name: 'Cancel' }).click();
@@ -123,7 +123,7 @@ test('confirms Disconnect Home Assistant before clearing saved credentials', asy
 
     // Canceling via Cancel keeps the connection and credentials and restores focus.
     await disconnectTrigger.click();
-    await expect(page.locator('#webos-confirm-description')).toContainText('saved credentials from this TV');
+    await expect(page.locator('#webos-confirm-description')).toContainText('forget your Home Assistant credentials and keep your floor plan');
     await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(page.locator('#webos-confirm-description')).toHaveCount(0);
@@ -146,6 +146,9 @@ test('confirms Disconnect Home Assistant before clearing saved credentials', asy
     await expect(page.locator('.modal-backdrop')).toHaveCount(0);
     await expect(page.locator('#status')).toHaveText('Home Assistant is not connected');
     expect(await hasCredentials()).toBe(false);
+    await page.reload();
+    await expect(page.locator('[data-room="living"]')).toHaveText('Living room');
+    await expect(page.locator('#status')).toHaveText('Home Assistant is not connected');
   } finally {
     await mock.close();
   }
