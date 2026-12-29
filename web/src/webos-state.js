@@ -48,7 +48,7 @@ function initialDeviceState(runtime, section, device) {
   const simulated = !link;
   const invalid = validateDeviceLink(runtime, section, device, link);
   const state = section === 'lights'
-    ? { on: true, brightness: .75, temp: 3000, color: null }
+    ? { on: simulated, brightness: .75, temp: 3000, color: null }
     : { on: false, target: 23, mode: 'cool', fan: 'auto' };
   return {
     ...state,

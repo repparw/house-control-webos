@@ -31,13 +31,14 @@ export function el(tag, cls, text, doc = globalThis.document) {
 /**
  * Map a device state to its abnormal/actionable status badge text, or ''.
  *
- * @param {{ pending?: boolean, error?: string | null, status?: string } | null | undefined} state
+ * @param {{ on?: boolean | null, pending?: boolean, error?: string | null, status?: string } | null | undefined} state
  * @returns {string}
  */
 export function deviceStatus(state) {
   if (!state) return '';
   if (state.pending) return 'Pending';
   if (state.error) return state.error;
+  if (state.status === 'stale' && state.on === null) return 'Offline';
   return (state.status && STATUS_LABELS[state.status]) || '';
 }
 

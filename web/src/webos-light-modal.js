@@ -377,11 +377,12 @@ export function createLightControlsPanel(options = /** @type {LightPanelOptions}
   const sync = (next) => {
     const state = next === undefined ? readState() : (next ?? {});
     title.textContent = state.displayName || device.name || '';
-    subtitle.textContent = [roomName, state.on ? 'On' : 'Off', deviceStatus(state)].filter(Boolean).join(' · ');
-
     const on = Boolean(state.on);
-    const powerText = on ? 'On' : 'Off';
-    power.setAttribute('aria-pressed', String(on));
+    const powerText = state.on === null ? 'Unknown' : on ? 'On' : 'Off';
+    subtitle.textContent = [roomName, powerText, deviceStatus(state)].filter(Boolean).join(' · ');
+
+    if (state.on === null) power.removeAttribute('aria-pressed');
+    else power.setAttribute('aria-pressed', String(on));
     power.setAttribute('aria-label', `${powerText}, toggle power`);
     powerLabel.textContent = powerText;
     power.classList.toggle('on', on);

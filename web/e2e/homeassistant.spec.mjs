@@ -44,17 +44,19 @@ test('marks linked devices stale and reconnects after the socket drops', async (
   await gotoApp(page);
   await importPlan(page, await planFile());
   await connectHomeAssistant(page, mock.url, FIXTURE_TOKEN);
-  const row = page.getByRole('button', { name: 'Pieza Living room · Off' });
+  const row = page.getByRole('button', { name: /Pieza Living room/ });
   await expect(row).toBeEnabled();
+  await expect(row).toHaveAccessibleName('Pieza Living room · Off');
 
   mock.drop();
   await expect(page.locator('#status')).toHaveText('Home Assistant disconnected. Reconnecting.');
   await expect(row).toBeDisabled();
-  await expect(row).toContainText('Last known');
+  await expect(row).toContainText('Unknown · Offline');
 
   // The client retries with bounded backoff; the first retry lands after one second.
   await expect(page.locator('#status')).toHaveText('Home Assistant connected');
   await expect(row).toBeEnabled();
+  await expect(row).toHaveAccessibleName('Pieza Living room · Off');
   expect(mock.connections).toBe(2);
   expect(mock.auths).toEqual([FIXTURE_TOKEN, FIXTURE_TOKEN]);
   await mock.close();
@@ -146,7 +148,7 @@ test('going offline moves focus to Back in the light modal and to an enabled fal
   await connectHomeAssistant(page, mock.url, FIXTURE_TOKEN);
 
   // Dashboard light row focused -> socket drops -> focus moves to enabled fallback (#all-off), not BODY.
-  const row = page.getByRole('button', { name: 'Pieza Living room · Off' });
+  const row = page.getByRole('button', { name: /Pieza Living room/ });
   await expect(row).toBeEnabled();
   await row.focus();
   await expect(row).toBeFocused();
@@ -166,6 +168,8 @@ test('going offline moves focus to Back in the light modal and to an enabled fal
 
   mock.drop();
   await expect(modalPower).toBeDisabled();
+  await expect(modalPower).toHaveText('Unknown');
+  await expect(modalPower).not.toHaveAttribute('aria-pressed');
   await expect(page.locator('.light-modal .back-button')).toBeFocused();
 
   await mock.close();
@@ -226,4 +230,55 @@ test('hiding a focused Adjust button transfers focus to the enabled row or a vis
   await expect(page.locator('[data-kind="lights"]')).toBeFocused();
 
   await mock.close();
+});
+
+test('linked lights stay unknown until a live reading, including after a cached On', async ({ page }) => {
+  const mock = await startMockHA();
+  try {
+    await gotoApp(page);
+    await importPlan(page, await planFile());
+    const row = page.locator('.light-row').filter({ hasText: /Living lamp|Pieza/ });
+    const summary = page.locator('#summary');
+    const glow = () => page.evaluate(() => window.__houseTV.world?.lights.get('living-light')?.goal);
+    const expectUnknown = async () => {
+      await expect(row).toBeDisabled();
+      await expect(row).toContainText('Unknown');
+      await expect(row).not.toHaveAttribute('aria-pressed');
+      await expect(row.locator('.toggle')).toBeHidden();
+      await expect(summary).toHaveText('Light status unknown');
+      await expect.poll(glow).toBe(0);
+    };
+    await expectUnknown();
+
+    mock.pushState('light.pieza', { state: 'on' });
+    await connectHomeAssistant(page, mock.url, FIXTURE_TOKEN);
+    await expect(row).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(glow).toBeGreaterThan(0);
+
+    mock.pushState('light.pieza', { state: 'unknown' });
+    await expect(row).toContainText('Unknown · Unavailable');
+    await expect(summary).toHaveText('Lights · 0 on · 1 unknown');
+    await expect.poll(glow).toBe(0);
+    mock.pushState('light.pieza', { state: 'on' });
+    await expect(row).toHaveAttribute('aria-pressed', 'true');
+    await expect(row.locator('.toggle')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Disconnect Home Assistant' }).click();
+    await page.getByRole('button', { name: 'Disconnect Home Assistant' }).click();
+    await expect(page.locator('.modal-backdrop')).toHaveCount(0);
+    const cached = await page.evaluate(() => JSON.parse(localStorage.getItem('house-control:webos:state:v1')).state.lights['living-light']);
+    expect(cached).toMatchObject({ on: true, known: true });
+    await page.reload();
+    await expectUnknown();
+    expect(await page.evaluate(() => window.__houseTV.state.lights['living-light'].stale)).toBe(true);
+
+    mock.pushState('light.pieza', { state: 'off' });
+    await connectHomeAssistant(page, mock.url, FIXTURE_TOKEN);
+    await expect(row).toHaveAttribute('aria-pressed', 'false');
+    await expect(summary).toHaveText('All lights off');
+    expect(mock.calls).toEqual([]);
+  } finally {
+    await mock.close();
+  }
 });
