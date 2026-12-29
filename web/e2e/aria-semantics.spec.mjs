@@ -66,5 +66,5 @@ test('mounts 3D fallback notice inside a pre-mounted polite live container', asy
   await expect(container).toHaveCount(1);
   const notice = container.locator('.render-error');
   await expect(notice).toBeVisible();
-  await expect(notice).toHaveText('3D is unavailable on this device. You can still use the controls on the right.');
+  await expect(notice).toHaveText('3D is unavailable on this device. You can still use the Devices and Scenes controls.');
 });
