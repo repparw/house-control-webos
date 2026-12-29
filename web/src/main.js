@@ -265,7 +265,7 @@ async function mountWorld(canvas, fallback, currentConfig) {
     resizeObserver?.disconnect(); resizeObserver = new ResizeObserver(() => world?.resize()); resizeObserver.observe(canvas);
   } catch (error) {
     if (mountId !== worldMountId || !fallback.isConnected) return;
-    fallback.replaceChildren(el('div', 'render-error', '3D is unavailable on this device. You can still use the controls on the right.'));
+    fallback.replaceChildren(el('div', 'render-error', '3D is unavailable on this device. You can still use the Devices and Scenes controls.'));
     console.error(error);
   }
 }
