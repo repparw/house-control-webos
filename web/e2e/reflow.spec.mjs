@@ -64,7 +64,6 @@ for (const viewport of [
       const vw = window.innerWidth;
       const rooms = document.querySelector('.rooms');
       const scenes = document.querySelector('.scene-list');
-      const sync = document.querySelector('.sync-button');
       const roomTabs = [...document.querySelectorAll('.rooms .room-tab')].map((el) => {
         const rect = el.getBoundingClientRect();
         return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, width: rect.width, height: rect.height };
@@ -80,8 +79,6 @@ for (const viewport of [
         }
         return rows.length;
       };
-      const roomsRect = rooms.getBoundingClientRect();
-      const syncRect = sync.getBoundingClientRect();
       return {
         vw,
         docScrollWidth: document.documentElement.scrollWidth,
@@ -91,8 +88,6 @@ for (const viewport of [
         scenesClient: scenes.clientWidth,
         roomRows: countRows(roomTabs),
         sceneRows: countRows(sceneButtons),
-        syncAboveRooms: syncRect.bottom <= roomsRect.top + 4,
-        syncBelowRooms: syncRect.top >= roomsRect.bottom - 4,
         roomTabs,
         sceneButtons,
       };
@@ -145,34 +140,20 @@ for (const viewport of [
       expectInView(cur);
     }
 
-    // Header boundary works whether .sync-button sits above (pre-#62) or below (#62) .rooms.
-    if (metrics.syncAboveRooms) {
-      await page.keyboard.press('ArrowUp');
-      cur = await activeControl(page);
-      expect(cur.isSync).toBe(true);
-      expectInView(cur);
-      await page.keyboard.press('ArrowDown');
-      cur = await activeControl(page);
-      expect(cur.isRoomTab).toBe(true);
-      expectInView(cur);
-    }
-
     for (let row = 1; row < metrics.roomRows; row++) {
       await page.keyboard.press('ArrowDown');
     }
     await page.keyboard.press('ArrowDown');
     cur = await activeControl(page);
-    if (metrics.syncBelowRooms) {
-      expect(cur.isSync).toBe(true);
-      expectInView(cur);
-      await page.keyboard.press('ArrowUp');
-      const backToRoom = await activeControl(page);
-      expect(backToRoom.isRoomTab).toBe(true);
-      expectInView(backToRoom);
-      await page.keyboard.press('ArrowDown');
-      await page.keyboard.press('ArrowDown');
-      cur = await activeControl(page);
-    }
+    expect(cur.isSync).toBe(true);
+    expectInView(cur);
+    await page.keyboard.press('ArrowUp');
+    const backToRoom = await activeControl(page);
+    expect(backToRoom.isRoomTab).toBe(true);
+    expectInView(backToRoom);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    cur = await activeControl(page);
     expect(cur.isDeviceFilter).toBe(true);
     expectInView(cur);
 
