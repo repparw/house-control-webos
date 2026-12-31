@@ -20,6 +20,16 @@ function shouldYieldArrowKey(event, activeElement) {
 }
 
 /**
+ * @param {KeyboardEvent} event
+ * @param {Element | null} activeElement
+ */
+function shouldHandle3DCharacterShortcut(event, activeElement) {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return false;
+  if (event.altKey || event.ctrlKey || event.metaKey) return false;
+  return Boolean(activeElement?.closest?.('.stage-controls'));
+}
+
+/**
  * Step and clamp a 3D camera zoom factor to two decimal places.
  *
  * @param {number} current
@@ -293,15 +303,13 @@ export function attachNavigation(state, options = {}) {
           event.key === 'ArrowLeft' ? -4 : event.key === 'ArrowRight' ? 4 : 0,
           event.key === 'ArrowUp' ? 3 : event.key === 'ArrowDown' ? -3 : 0,
         );
-      } else if (event.key === '+' || event.key === '=') {
-        event.preventDefault();
-        state.zoomIn?.();
-      } else if (event.key === '-' || event.key === '_') {
-        event.preventDefault();
-        state.zoomOut?.();
-      } else if (event.key === '0') {
-        event.preventDefault();
-        state.resetView?.();
+      } else if (event.key === '+' || event.key === '=' || event.key === '-' || event.key === '_' || event.key === '0') {
+        if (shouldHandle3DCharacterShortcut(event, doc.activeElement)) {
+          event.preventDefault();
+          if (event.key === '+' || event.key === '=') state.zoomIn?.();
+          else if (event.key === '-' || event.key === '_') state.zoomOut?.();
+          else state.resetView?.();
+        }
       } else if (event.key === 'Enter' || event.keyCode === 13) {
         const active = doc.activeElement;
         const isCameraButton = Boolean(
