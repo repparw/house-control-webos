@@ -59,6 +59,12 @@ async function measureBorderContrast(locator) {
     const borderRendered = composite(borderRaw, style.backgroundClip === 'border-box' ? fillBg : parentBg);
     const textRaw = parseColor(style.color);
     const textRendered = textRaw ? composite(textRaw, fillBg) : null;
+    const placeholderStyle = getComputedStyle(el, '::placeholder');
+    const placeholderRaw = parseColor(placeholderStyle.color);
+    const placeholderOpacity = Number(placeholderStyle.opacity);
+    const placeholderRendered = placeholderRaw
+      ? composite({ ...placeholderRaw, a: placeholderRaw.a * placeholderOpacity }, fillBg)
+      : null;
 
     return {
       borderWidth: style.borderTopWidth,
@@ -74,6 +80,9 @@ async function measureBorderContrast(locator) {
         ? ratio(composite(parseColor(style.outlineColor), parentBg), parentBg)
         : 0,
       textVsBg: textRendered ? ratio(textRendered, fillBg) : 0,
+      placeholderColor: placeholderStyle.color,
+      placeholderOpacity: placeholderStyle.opacity,
+      placeholderVsFill: placeholderRendered ? ratio(placeholderRendered, fillBg) : 0,
     };
   });
 }
@@ -149,6 +158,7 @@ for (const theme of [
     controlBorder: 'rgba(255, 255, 255, 0.38)',
     controlBorderActive: 'rgba(255, 255, 255, 0.64)',
     selectedBorder: 'rgba(255, 255, 255, 0.42)',
+    placeholderColor: 'rgba(240, 240, 243, 0.56)',
     focusBg: 'rgb(245, 245, 247)',
     focusColor: 'rgb(0, 0, 0)',
   },
@@ -159,6 +169,7 @@ for (const theme of [
     controlBorder: 'rgba(29, 29, 31, 0.58)',
     controlBorderActive: 'rgba(29, 29, 31, 0.72)',
     selectedBorder: 'rgba(29, 29, 31, 0.58)',
+    placeholderColor: 'rgba(29, 29, 31, 0.65)',
     focusBg: 'rgb(29, 29, 31)',
     focusColor: 'rgb(255, 255, 255)',
   },
@@ -355,8 +366,15 @@ for (const theme of [
     await expectSolidFocusOutline(swatch, '.color-swatch[aria-pressed="true"]');
     await page.locator('.light-modal .back-button').click();
 
-    // 5. Settings .secondary buttons, .primary focus outline, and .appearance-option.selected pill + zero layout shift.
+    // 5. Settings .login-form placeholder contrast, .secondary buttons, .primary focus outline, and .appearance-option.selected pill + zero layout shift.
     await openSettings(page);
+    const urlInput = page.locator('.login-form input[type="text"]');
+    await expect(urlInput).toBeVisible();
+    const urlInputMeasure = await measureBorderContrast(urlInput);
+    expect(urlInputMeasure.placeholderColor, `${theme.name} .login-form input placeholder color`).toBe(theme.placeholderColor);
+    expect(urlInputMeasure.placeholderOpacity, `${theme.name} .login-form input placeholder opacity`).toBe('1');
+    expect(urlInputMeasure.placeholderVsFill, `${theme.name} .login-form input placeholder contrast vs fill`).toBeGreaterThanOrEqual(4.5);
+
     const secondary = page.locator('.sync-panel .secondary').first();
     await expect(secondary).toBeVisible();
     const secondaryMeasure = await measureBorderContrast(secondary);
