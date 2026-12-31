@@ -171,7 +171,18 @@ test('low-spec relaunch gives live controls a frame before 3D and tolerates a st
     expect(await page.evaluate(() => window.liveBeforeScene)).toBe(true);
 
     await page.routeWebSocket('**/api/websocket', () => {});
+    // Keep the reconnect pending and advance the clock only after the module loads.
+    const start = new Date('2026-01-01T12:00:00Z');
+    await page.clock.install({ time: start });
+    await page.clock.pauseAt(new Date(start.getTime() + 1000));
+    const renderer = page.waitForResponse('**/assets/world-*.js');
     await page.reload();
+    await page.evaluate(url => import(url).then(() => {}), (await renderer).url());
+    await page.clock.runFor(499);
+    expect(await page.evaluate(() => window.__houseTV.world)).toBeNull();
+    await page.clock.runFor(50); // Deadline plus the two paint callbacks.
+    expect(await page.evaluate(() => Boolean(window.__houseTV.world))).toBe(true);
+    await page.clock.resume();
     await page.waitForFunction(() => window.__houseTV?.world?.stats().triangles > 0);
     await expect(page.locator('#status')).toHaveText('Connecting to Home Assistant…');
     await expect(page.locator('.light-row').first()).toBeDisabled();
