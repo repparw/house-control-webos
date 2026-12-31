@@ -321,8 +321,7 @@ header {
   font-size: .7rem;
 }
 
-#status,
-#status.offline {
+#status {
   display: inline-flex;
   align-items: center;
   gap: .5rem;
@@ -451,12 +450,6 @@ header {
   margin: 0;
   line-height: 1.05;
   color: var(--text);
-}
-
-.summary {
-  font-size: 1rem;
-  margin: .5rem 0 0;
-  color: var(--text-2);
 }
 
 .stage-caption .summary {
@@ -750,10 +743,6 @@ button:where(
   padding: .3rem .15rem 0;
 }
 
-.climate-info span:first-child {
-  color: var(--text-2);
-}
-
 .light-item {
   display: flex;
   align-items: stretch;
@@ -870,22 +859,6 @@ button:where(
   color: #7a4a00;
 }
 
-.light-row:focus-visible .toggle {
-  background: var(--toggle-track-off);
-}
-
-.light-row:focus-visible .toggle i {
-  background: var(--toggle-knob-off);
-}
-
-:root .light-row.on .toggle {
-  background: var(--toggle-track-on);
-}
-
-:root .light-row.on .toggle i {
-  background: var(--toggle-knob-on);
-}
-
 :root .light-row:focus-visible.on .toggle {
   background: #1b7f36;
 }
@@ -992,7 +965,6 @@ button:where(
   max-width: 100%;
   max-height: calc(100dvh - 2rem);
   overflow: auto;
-  overflow-y: auto;
   padding: 2.5rem;
   box-shadow: 0 30px 100px rgba(0, 0, 0, .35);
 }
@@ -1115,10 +1087,6 @@ button:where(
   letter-spacing: .01em;
 }
 
-.appearance-option.selected {
-  border-color: var(--selected-border);
-}
-
 .sync-note.app-version {
   margin: .1rem 0 .6rem;
   font-size: .72rem;
@@ -1128,10 +1096,6 @@ button:where(
 }
 
 /* About & Support info panels */
-.info-panel {
-  overflow: auto;
-}
-
 .info-panel.wide {
   width: 76rem;
 }
@@ -1230,8 +1194,6 @@ button:where(
 /* Long-press light controls: compact, remote-first, fits a 1080p TV without scrolling */
 .sync-panel.light-modal {
   width: 44rem;
-  max-width: 100%;
-  overflow: auto;
   padding: 1.4rem 1.6rem 1.6rem;
   display: flex;
   flex-direction: column;
@@ -1247,7 +1209,6 @@ button:where(
 
 .light-modal .back-button {
   margin-left: 0;
-  padding: .5rem .7rem;
 }
 
 .light-modal-heading {
@@ -1431,8 +1392,6 @@ button:where(
   }
 
   header {
-    display: flex;
-    align-items: center;
     gap: 1.4rem;
     min-width: 0;
   }
@@ -1460,13 +1419,11 @@ button:where(
     padding: .25rem;
     gap: .15rem;
     border-radius: 2rem;
-    overflow-x: auto;
   }
 
   .room-tab {
     height: 2.4rem;
     padding: 0 1.05rem;
-    border-radius: 1.2rem;
   }
 
   .connection {
@@ -1475,7 +1432,6 @@ button:where(
   }
 
   .sync-button {
-    padding: .65rem 1rem;
     border-radius: 1.4rem;
   }
 
@@ -1528,7 +1484,6 @@ button:where(
 
   .device-filters {
     border-radius: 1.2rem;
-    padding: .25rem;
     margin-bottom: .7rem;
   }
 
@@ -1590,7 +1545,6 @@ button:where(
   }
 
   .climate-card {
-    border-radius: 1.2rem;
     padding: 1.1rem;
   }
 
@@ -1600,18 +1554,11 @@ button:where(
   }
 
   .scenes {
-    gap: 1.6rem;
     padding: .2rem 0 .4rem;
   }
 
   .scene-heading {
     width: auto;
-  }
-
-  .scene-list {
-    gap: .8rem;
-    padding: .9rem;
-    margin: -.9rem -.6rem;
   }
 
   .scene-button {
@@ -1634,10 +1581,6 @@ button:where(
 
   .light-row:focus-visible {
     transform: scale(1.035);
-  }
-
-  .room-tab:focus-visible {
-    transform: scale(1.06);
   }
 
   .toast {
@@ -1769,10 +1712,6 @@ button:where(
 
 /* Narrow, short, or portrait viewports (in rem): stack vertically and allow scrolling */
 @media (max-aspect-ratio: 1/1), (max-width: 55.99rem), (max-height: 29.99rem) {
-  body {
-    overflow: auto;
-  }
-
   #app {
     height: auto;
     min-height: 100dvh;
@@ -1781,10 +1720,7 @@ button:where(
   }
 
   header {
-    display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
     row-gap: .6rem;
     padding: 1rem 0 .4rem;
   }
@@ -1792,7 +1728,6 @@ button:where(
   .rooms {
     width: 100%;
     margin: 0;
-    max-width: 100%;
     flex-wrap: wrap;
     overflow-x: visible;
     gap: .35rem;
@@ -1868,8 +1803,7 @@ button:where(
     text-align: center;
   }
 
-  #status,
-  #status.offline {
+  #status {
     max-width: 100%;
     white-space: normal;
   }
@@ -1934,14 +1868,12 @@ button:where(
   .light-modal-header {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
     gap: .6rem;
   }
 
   .light-modal-heading {
     flex: 1 1 100%;
     order: 3;
-    min-width: 0;
   }
 
   .light-modal-title,
