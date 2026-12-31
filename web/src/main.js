@@ -31,6 +31,8 @@ let worldMountId = 0, worldModulePromise = null, worldStatsTimer = null;
 let store = { state: { lights: {}, acs: {}, scene: null }, listeners: new Set(), on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); } };
 let lightNodes = new Map(), acNodes = new Map(), sceneNodes = new Map(), roomNames = new Map();
 let lightRowDetach = [], cameraZoom = 1, zoomInButton = null, zoomOutButton = null;
+/** @type {Array<[number, number]> | null} */
+let pendingOrbit = null;
 let toastTimer, reportedOperation;
 const appVersion = () => bundle?.appVersion || (typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '');
 // Small TV chips (2 GB, 4 cores) draw the 3D view at a lower internal resolution; the UI stays sharp.
@@ -83,7 +85,15 @@ function setCameraZoom(next, applyToWorld = true) {
   if (zoomInDisabled) setDisabled(zoomInButton, true, [zoomOutButton, orbit]);
   if (zoomOutDisabled) setDisabled(zoomOutButton, true, [zoomInButton, orbit]);
 }
-function resetCameraView() { setCameraZoom(1, false); world?.resetView?.(); }
+function orbitCamera(dx, dy) {
+  if (world) world.orbit(dx, dy);
+  else pendingOrbit?.push([dx, dy]);
+}
+function resetCameraView() {
+  if (pendingOrbit) pendingOrbit.length = 0;
+  setCameraZoom(1, false);
+  world?.resetView?.();
+}
 function setOrbiting(next) {
   orbiting = Boolean(next);
   const orbit = /** @type {HTMLButtonElement | null} */ ($('#orbit'));
@@ -94,6 +104,7 @@ function setOrbiting(next) {
   if (shouldRefocus) orbit?.focus({ preventScroll: true });
 }
 function selectRoom(id) {
+  if (pendingOrbit) pendingOrbit.length = 0;
   room = id; world?.focus(id === 'all' ? null : { kind: 'room', id }); setCameraZoom(1, false);
   for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-room]'))) {
     setPressed(b, 'selected', b.dataset.room === id);
@@ -248,11 +259,19 @@ function disposeWorld() {
   resizeObserver = null;
   world?.dispose();
   world = null;
+  pendingOrbit = null;
 }
 async function mountWorld(canvas, fallback, currentConfig) {
   const mountId = ++worldMountId;
+  pendingOrbit = [];
   try {
+    const firstRestore = RES < 1 && bundle.mode === 'standalone' && !worldModulePromise;
     const { createWorld } = await loadWorldModule();
+    if (firstRestore) {
+      // Give restored controls a paint before synchronous scene construction.
+      await Promise.race([restoreConnection, new Promise(resolve => setTimeout(resolve, 500))]);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }
     if (mountId !== worldMountId || !canvas.isConnected) return;
     const nextWorld = createWorld(canvas, currentConfig, store, { background: 'transparent', resolution: () => RES, onHover() {}, onPick(t) { if (!t) return; if (t.kind === 'room') selectRoom(t.id); if (t.kind === 'light') command({ kind: 'light', id: t.id, on: !store.state.lights[t.id].on }); if (t.kind === 'ac') { const d = config.acs.find(d => d.id === t.id); deviceKind = 'acs'; selectRoom(d.room); acNodes.get(t.id)?.power.focus(); } } });
     if (mountId !== worldMountId || !canvas.isConnected) {
@@ -261,12 +280,17 @@ async function mountWorld(canvas, fallback, currentConfig) {
     }
     world = nextWorld;
     if (room !== 'all') world.focus({ kind: 'room', id: room });
+    // Focus resets the camera. Replay steps in order so the renderer applies its limits.
+    for (const [dx, dy] of pendingOrbit) world.orbit(dx, dy);
+    pendingOrbit = null;
+    if (cameraZoom !== 1) world.setZoom(cameraZoom);
     syncAppearance(true); world.setInsets(70, 30); world.setRunning(!document.hidden); world.intro();
     clearTimeout(worldStatsTimer);
     worldStatsTimer = setTimeout(() => console.info('TV_RENDER_STATS', JSON.stringify(world?.stats())), 6000);
     resizeObserver?.disconnect(); resizeObserver = new ResizeObserver(() => world?.resize()); resizeObserver.observe(canvas);
   } catch (error) {
     if (mountId !== worldMountId || !fallback.isConnected) return;
+    pendingOrbit = null;
     fallback.replaceChildren(el('div', 'render-error', '3D is unavailable on this device. You can still use the Devices and Scenes controls.'));
     console.error(error);
   }
@@ -304,10 +328,10 @@ function render() {
   zoomInButton = cameraButton('Zoom in', 'Plus', () => setCameraZoom(cameraZoom - 0.1));
   zoomOutButton = cameraButton('Zoom out', 'Minus', () => setCameraZoom(cameraZoom + 0.1));
   cameraControls.append(
-    cameraButton('Rotate left', 'ChevronLeft', () => world?.orbit?.(-4, 0)),
-    cameraButton('Rotate right', 'ChevronRight', () => world?.orbit?.(4, 0)),
-    cameraButton('Tilt up', 'ChevronUp', () => world?.orbit?.(0, 3)),
-    cameraButton('Tilt down', 'ChevronDown', () => world?.orbit?.(0, -3)),
+    cameraButton('Rotate left', 'ChevronLeft', () => orbitCamera(-4, 0)),
+    cameraButton('Rotate right', 'ChevronRight', () => orbitCamera(4, 0)),
+    cameraButton('Tilt up', 'ChevronUp', () => orbitCamera(0, 3)),
+    cameraButton('Tilt down', 'ChevronDown', () => orbitCamera(0, -3)),
     zoomInButton,
     zoomOutButton,
     cameraButton('Reset view', 'RefreshCw', resetCameraView),
@@ -355,7 +379,7 @@ const modals = createModalController({
 attachNavigation({
   app, sceneNodes, selectRoom, closeModal: () => modals.closeModal(), handleBack: () => modals.handleBack(),
   get modal() { return modals.modal; }, get room() { return room; }, get deviceKind() { return deviceKind; },
-  get orbiting() { return orbiting; }, set orbiting(value) { setOrbiting(value); }, get world() { return world; },
+  get orbiting() { return orbiting; }, set orbiting(value) { setOrbiting(value); }, world: { orbit: orbitCamera },
   zoomIn: () => setCameraZoom(cameraZoom - 0.1), zoomOut: () => setCameraZoom(cameraZoom + 0.1), resetView: resetCameraView,
 });
 function showSetup(error) {
@@ -377,7 +401,7 @@ async function boot() {
 window.addEventListener('weboshomechange', async () => { const next = await api('/api/home'); if (config && next.revision === bundle?.revision) apply(next); });
 const savedCredentials = credentials.load();
 savedCredentials.catch(() => {});
-boot().then(async () => {
+const restoreConnection = boot().then(async () => {
   if (!config) return;
   try {
     const saved = await savedCredentials;

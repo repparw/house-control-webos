@@ -3,7 +3,7 @@
 // Keymanager3-encrypted credentials that reconnect automatically. The token is
 // a fixture value; the test asserts it never lands in browser storage.
 import { expect, test } from '@playwright/test';
-import { FIXTURE_TOKEN, gotoApp, importPlan, openSettings, plan, planFile, startMockHA, submitCredentials } from './helpers.mjs';
+import { connectHomeAssistant, FIXTURE_TOKEN, gotoApp, importPlan, openSettings, plan, planFile, startMockHA, submitCredentials } from './helpers.mjs';
 
 test('keeps theme, plan and encrypted credentials across reload', async ({ page }) => {
   const mock = await startMockHA();
@@ -146,6 +146,49 @@ test('confirms Disconnect Home Assistant before clearing saved credentials', asy
     await expect(page.locator('.modal-backdrop')).toHaveCount(0);
     await expect(page.locator('#status')).toHaveText('Home Assistant is not connected');
     expect(await hasCredentials()).toBe(false);
+  } finally {
+    await mock.close();
+  }
+});
+
+test('low-spec relaunch gives live controls a frame before 3D and tolerates a stalled reconnect', async ({ page }) => {
+  const mock = await startMockHA();
+  try {
+    await gotoApp(page);
+    await importPlan(page, await planFile());
+    await connectHomeAssistant(page, mock.url, FIXTURE_TOKEN);
+
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'deviceMemory', { value: 2 });
+      requestAnimationFrame(function check() {
+        if (window.__houseTV?.world) return;
+        if (document.querySelector('.light-row:enabled')) window.liveBeforeScene = true;
+        else requestAnimationFrame(check);
+      });
+    });
+    await page.reload();
+    await page.waitForFunction(() => window.__houseTV?.world?.stats().triangles > 0);
+    expect(await page.evaluate(() => window.liveBeforeScene)).toBe(true);
+
+    await page.routeWebSocket('**/api/websocket', () => {});
+    // Keep the reconnect pending and advance the clock only after the module loads.
+    const start = new Date('2026-01-01T12:00:00Z');
+    await page.clock.install({ time: start });
+    await page.clock.pauseAt(new Date(start.getTime() + 1000));
+    const renderer = page.waitForResponse('**/assets/world-*.js');
+    await page.reload();
+    await page.evaluate(url => import(url).then(() => {}), (await renderer).url());
+    await page.clock.runFor(499);
+    expect(await page.evaluate(() => window.__houseTV.world)).toBeNull();
+    await page.clock.runFor(50); // Deadline plus the two paint callbacks.
+    expect(await page.evaluate(() => Boolean(window.__houseTV.world))).toBe(true);
+    await page.clock.resume();
+    await page.waitForFunction(() => window.__houseTV?.world?.stats().triangles > 0);
+    await expect(page.locator('#status')).toHaveText('Connecting to Home Assistant…');
+    await expect(page.locator('.light-row').first()).toBeDisabled();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('[data-room="living"]')).toBeFocused();
+    expect(mock.calls).toEqual([]);
   } finally {
     await mock.close();
   }

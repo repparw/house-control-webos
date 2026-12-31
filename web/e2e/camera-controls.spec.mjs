@@ -18,6 +18,34 @@ async function waitSettled(page) {
   return prev;
 }
 
+test('camera inputs before the scene mounts survive initial room focus', async ({ page }) => {
+  // Hold the renderer so the input cannot race scene construction on a fast runner.
+  const renderer = Promise.withResolvers();
+  await page.route('**/assets/world-*.js', route => renderer.resolve(route));
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  const route = await renderer.promise;
+  await page.locator('[data-room]:not([data-room="all"])').first().click();
+  await page.locator('#orbit').click();
+  const move = async () => {
+    for (let step = 0; step < 3; step++) {
+      await page.keyboard.press('ArrowRight');
+      await page.getByRole('button', { name: 'Tilt up' }).click();
+    }
+    await page.keyboard.press('-');
+    await page.keyboard.press('-');
+    await expect(page.getByRole('button', { name: 'Zoom out' })).toBeDisabled();
+  };
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('0');
+  await move();
+  await route.continue();
+  const initial = await waitSettled(page);
+  await page.keyboard.press('0');
+  await expect.poll(async () => moved(initial, await readPoint(page))).toBeGreaterThan(0.005);
+  await move();
+  expect(moved(initial, await waitSettled(page))).toBeLessThan(0.002);
+});
+
 test('Explore in 3D supports keyboard orbit, zoom (+/-), reset (0), and exit', async ({ page }) => {
   await gotoApp(page);
 
