@@ -133,7 +133,7 @@ function handleConnectionFailure(generation, error) {
   if (generation !== runtime.haGeneration) return;
   if (/rejected the token/i.test(error?.message || '')) {
     runtime.haCredentials = null;
-    setConnectionStatus('unauthorized', 'Home Assistant authorization expired. Reconnect in Sync & connect.', error.message);
+    setConnectionStatus('unauthorized', 'Token rejected. Open Sync & connect.', error.message);
     return;
   }
   setConnectionStatus('offline', 'Home Assistant offline. Retrying connection.', error?.message || 'Home Assistant is offline.');
