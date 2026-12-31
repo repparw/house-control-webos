@@ -23,7 +23,8 @@ function setPressed(node, cls, pressed, ariaNode = node) {
   if (!node) return;
   const on = Boolean(pressed);
   node.classList.toggle(cls, on);
-  ariaNode?.setAttribute('aria-pressed', String(on));
+  if (pressed === null) ariaNode?.removeAttribute('aria-pressed');
+  else ariaNode?.setAttribute('aria-pressed', String(on));
 }
 const modes = { cool: 'Cooling', heat: 'Heating', auto: 'Auto', dry: 'Dry', fan: 'Fan' };
 let config, bundle, world = null, resizeObserver = null, deviceKind = 'lights', room = 'all', online = false, busy = false, orbiting = false;
@@ -45,15 +46,23 @@ function sameValue(a, b) {
   return keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
 }
 function emit() { for (const fn of store.listeners) fn({ type: 'bulk', remote: true }); }
-function apply(next) {
+function apply(next, initial = false) {
+  // API responses are snapshots. Mask unconfirmed power for the UI and 3D renderer
+  // without overwriting the adapter's last known value or its cache.
+  for (const light of Object.values(next.state.lights)) {
+    if (!light.known || !light.online || light.stale) light.on = null;
+  }
   const stateChanged = !sameValue(store.state, next.state);
   const uiChanged = stateChanged
     || online !== Boolean(next.controlReady)
     || !sameValue(bundle?.connection, next.connection)
     || !sameValue(bundle?.operation, next.operation);
   bundle = next; online = Boolean(next.controlReady); store.state = next.state;
-  if (stateChanged) emit();
-  if (uiChanged) update();
+  if (initial) render();
+  else {
+    if (stateChanged) emit();
+    if (uiChanged) update();
+  }
   const op = next.operation;
   if (op?.finishedAt && op.failed && op.id !== reportedOperation) {
     reportedOperation = op.id;
@@ -153,13 +162,23 @@ function renderDevices() {
     const hover = goal => () => { const u = world?.lights.get(d.id); if (u && RES === 1) { u.hoverGoal = goal; world.setRunning(true); } };
     b.onfocus = adjust.onfocus = hover(1);
     b.onblur = adjust.onblur = hover(0);
-    item.append(b, adjust); list.append(item); lightNodes.set(d.id, { d, b, adjust, detail, name, lamp });
+    item.append(b, adjust); list.append(item); lightNodes.set(d.id, { d, b, adjust, detail, name, lamp, toggle });
   }
+}
+function lightSummary() {
+  let on = 0, unknown = 0;
+  for (const light of Object.values(store.state.lights)) {
+    if (light.on === null) unknown++;
+    else if (light.on) on++;
+  }
+  const total = config.lights.length;
+  if (unknown && unknown === total) return 'Light status unknown';
+  if (unknown) return `Lights · ${on} on · ${unknown} unknown`;
+  return on ? `${on} of ${total} lights on` : 'All lights off';
 }
 function update() {
   const statusEl = $('#status');
   if (!config || !statusEl) return;
-  const on = Object.values(store.state.lights).filter(s => s.on).length;
   const statusText = bundle?.connection ? bundle.connection.label : 'Demo · no real devices';
   if (statusEl.textContent !== statusText) statusEl.textContent = statusText;
   if (bundle?.connection) {
@@ -174,7 +193,7 @@ function update() {
   statusEl.classList.toggle('offline', !online);
   const acOn = Object.values(store.state.acs).filter(s => s.on).length;
   const sceneName = config.scenes.find(s => s.id === store.state.scene)?.name;
-  const parts = [on ? `${on} of ${config.lights.length} lights on` : 'All lights off'];
+  const parts = [lightSummary()];
   if (config.acs.length) parts.push(acOn ? `${acOn} AC running` : 'Climate off');
   if (sceneName) parts.push(sceneName);
   $('#summary').textContent = parts.join('  ·  ');
@@ -188,9 +207,10 @@ function update() {
     if (!s || sameValue(n.renderedState, s)) continue;
     n.renderedState = s;
     setPressed(n.b, 'on', s.on);
+    n.toggle.style.visibility = s.on === null ? 'hidden' : '';
     const name = s.displayName || n.d.name;
     n.name.textContent = name;
-    n.detail.textContent = (room === 'all' ? roomName(n.d.room) + ' · ' : '') + (s.on ? 'On' : 'Off');
+    n.detail.textContent = (room === 'all' ? roomName(n.d.room) + ' · ' : '') + (s.on === null ? 'Unknown' : s.on ? 'On' : 'Off');
     const status = deviceStatus(s);
     if (status) n.detail.textContent += ' · ' + status;
     const c = s.capabilities;
@@ -254,7 +274,7 @@ async function mountWorld(canvas, fallback, currentConfig) {
   try {
     const { createWorld } = await loadWorldModule();
     if (mountId !== worldMountId || !canvas.isConnected) return;
-    const nextWorld = createWorld(canvas, currentConfig, store, { background: 'transparent', resolution: () => RES, onHover() {}, onPick(t) { if (!t) return; if (t.kind === 'room') selectRoom(t.id); if (t.kind === 'light') command({ kind: 'light', id: t.id, on: !store.state.lights[t.id].on }); if (t.kind === 'ac') { const d = config.acs.find(d => d.id === t.id); deviceKind = 'acs'; selectRoom(d.room); acNodes.get(t.id)?.power.focus(); } } });
+    const nextWorld = createWorld(canvas, currentConfig, store, { background: 'transparent', resolution: () => RES, onHover() {}, onPick(t) { if (!t) return; if (t.kind === 'room') selectRoom(t.id); if (t.kind === 'light' && store.state.lights[t.id].controlEnabled) command({ kind: 'light', id: t.id, on: !store.state.lights[t.id].on }); if (t.kind === 'ac') { const d = config.acs.find(d => d.id === t.id); deviceKind = 'acs'; selectRoom(d.room); acNodes.get(t.id)?.power.focus(); } } });
     if (mountId !== worldMountId || !canvas.isConnected) {
       nextWorld.dispose();
       return;
@@ -370,8 +390,8 @@ function showSetup(error) {
 async function boot() {
   try {
     const next = await api('/api/home');
-    config = normalize(next.plan); roomNames = new Map(config.rooms.map(r => [r.id, r.name])); bundle = next; online = Boolean(next.controlReady); store.state = next.state;
-    render(); apply(next);
+    config = normalize(next.plan); roomNames = new Map(config.rooms.map(r => [r.id, r.name]));
+    apply(next, true);
   } catch (error) { console.warn('TV_BOOT', error.message); showSetup(error); }
 }
 window.addEventListener('weboshomechange', async () => { const next = await api('/api/home'); if (config && next.revision === bundle?.revision) apply(next); });
