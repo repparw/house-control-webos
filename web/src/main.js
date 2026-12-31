@@ -250,7 +250,13 @@ function disposeWorld() {
 async function mountWorld(canvas, fallback, currentConfig) {
   const mountId = ++worldMountId;
   try {
+    const firstRestore = RES < 1 && bundle.mode === 'standalone' && !worldModulePromise;
     const { createWorld } = await loadWorldModule();
+    if (firstRestore) {
+      // Give restored controls a paint before synchronous scene construction.
+      await Promise.race([restoreConnection, new Promise(resolve => setTimeout(resolve, 500))]);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }
     if (mountId !== worldMountId || !canvas.isConnected) return;
     const nextWorld = createWorld(canvas, currentConfig, store, { background: 'transparent', resolution: () => RES, onHover() {}, onPick(t) { if (!t) return; if (t.kind === 'room') selectRoom(t.id); if (t.kind === 'light') command({ kind: 'light', id: t.id, on: !store.state.lights[t.id].on }); if (t.kind === 'ac') { const d = config.acs.find(d => d.id === t.id); deviceKind = 'acs'; selectRoom(d.room); acNodes.get(t.id)?.power.focus(); } } });
     if (mountId !== worldMountId || !canvas.isConnected) {
@@ -375,7 +381,7 @@ async function boot() {
 window.addEventListener('weboshomechange', async () => { const next = await api('/api/home'); if (config && next.revision === bundle?.revision) apply(next); });
 const savedCredentials = credentials.load();
 savedCredentials.catch(() => {});
-boot().then(async () => {
+const restoreConnection = boot().then(async () => {
   if (!config) return;
   try {
     const saved = await savedCredentials;
