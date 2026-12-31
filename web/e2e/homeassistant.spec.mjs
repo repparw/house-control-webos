@@ -39,6 +39,31 @@ test('connects through the settings form and applies live state and commands', a
   await mock.close();
 });
 
+test('an update to one light leaves the focused light and its Adjust control untouched', async ({ page }) => {
+  const mock = await startMockHA();
+  try {
+    await gotoApp(page);
+    await importPlan(page, await planFile());
+    await connectHomeAssistant(page, mock.url, FIXTURE_TOKEN);
+
+    const lamp = page.getByRole('button', { name: 'Pieza Living room · Off' });
+    await lamp.focus();
+    const mutations = await lamp.evaluateHandle(row => {
+      let count = 0;
+      const observer = new MutationObserver(batch => { count += batch.length; });
+      observer.observe(row.closest('.light-item'), { subtree: true, attributes: true, childList: true, characterData: true });
+      return () => { observer.disconnect(); return count; };
+    });
+
+    mock.pushState('light.spare', { state: 'on' });
+    await expect(page.getByRole('button', { name: 'Spare lamp Living room · On', pressed: true })).toBeEnabled();
+    await expect(lamp).toBeFocused();
+    expect(await mutations.evaluate(finish => finish())).toBe(0);
+  } finally {
+    await mock.close();
+  }
+});
+
 test('marks linked devices stale and reconnects after the socket drops', async ({ page }) => {
   const mock = await startMockHA();
   await gotoApp(page);

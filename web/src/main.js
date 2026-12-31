@@ -184,7 +184,9 @@ function update() {
     /** @type {HTMLElement | null} */ ($(`[data-kind="${deviceKind}"]`)),
   ];
   for (const [id, n] of lightNodes) {
-    const s = store.state.lights[id]; if (!s) continue;
+    const s = store.state.lights[id];
+    if (!s || sameValue(n.renderedState, s)) continue;
+    n.renderedState = s;
     setPressed(n.b, 'on', s.on);
     const name = s.displayName || n.d.name;
     n.name.textContent = name;
