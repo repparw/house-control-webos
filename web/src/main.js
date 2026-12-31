@@ -265,6 +265,8 @@ async function mountWorld(canvas, fallback, currentConfig) {
     }
     world = nextWorld;
     if (room !== 'all') world.focus({ kind: 'room', id: room });
+    // Room focus resets zoom. Apply the zoom selected while the scene was loading.
+    if (cameraZoom !== 1) world.setZoom(cameraZoom);
     syncAppearance(true); world.setInsets(70, 30); world.setRunning(!document.hidden); world.intro();
     clearTimeout(worldStatsTimer);
     worldStatsTimer = setTimeout(() => console.info('TV_RENDER_STATS', JSON.stringify(world?.stats())), 6000);
