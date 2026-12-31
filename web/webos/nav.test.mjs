@@ -172,31 +172,6 @@ test('wrapped room tabs follow adjacent rows and respect header boundary above o
   assert.equal(pre62.doc.activeElement, sync1);
   pre62.nav.navigate('ArrowDown');
   assert.equal(pre62.doc.activeElement, living1);
-
-  // Post-#62 layout: .sync-button visually below wrapped .rooms rows.
-  const post62 = createHarness([
-    { id: 'whole', match: ['[data-room]', '[data-room="all"]'], rect: { x: 12, y: 56, width: 110, height: 34 } },
-    { id: 'living', match: ['[data-room]'], rect: { x: 128, y: 56, width: 110, height: 34 } },
-    { id: 'bath', match: ['[data-room]'], rect: { x: 12, y: 96, width: 100, height: 34 } },
-    { id: 'bed', match: ['[data-room]'], rect: { x: 118, y: 96, width: 100, height: 34 } },
-    { id: 'sync', match: ['.sync-button'], rect: { x: 12, y: 140, width: 140, height: 34 } },
-    { id: 'lights', match: ['[data-kind]', '[data-kind="lights"]'], rect: { x: 12, y: 360, width: 140, height: 40 } },
-  ]);
-  const [whole2, , bath2, , sync2, lights2] = post62.nodes;
-  post62.doc.activeElement = whole2;
-
-  post62.nav.navigate('ArrowUp');
-  assert.equal(post62.doc.activeElement, whole2);
-  post62.nav.navigate('ArrowDown');
-  assert.equal(post62.doc.activeElement, bath2);
-  post62.nav.navigate('ArrowDown');
-  assert.equal(post62.doc.activeElement, sync2);
-  post62.nav.navigate('ArrowUp');
-  assert.equal(post62.doc.activeElement, bath2);
-  post62.nav.navigate('ArrowDown');
-  assert.equal(post62.doc.activeElement, sync2);
-  post62.nav.navigate('ArrowDown');
-  assert.equal(post62.doc.activeElement, lights2);
 });
 
 test('wrapped scene buttons step through adjacent rows before leaving to #orbit', () => {

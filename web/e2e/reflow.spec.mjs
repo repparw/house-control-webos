@@ -45,6 +45,14 @@ async function activeControl(page) {
   });
 }
 
+function countRows(items) {
+  const rows = [];
+  for (const item of items) {
+    if (!rows.some((top) => Math.abs(top - item.top) < 8)) rows.push(item.top);
+  }
+  return rows.length;
+}
+
 function expectInView(ctrl) {
   expect(ctrl.top).toBeGreaterThanOrEqual(-1);
   expect(ctrl.bottom).toBeLessThanOrEqual(ctrl.vh + 1);
@@ -73,13 +81,6 @@ for (const viewport of [
         const rect = el.getBoundingClientRect();
         return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, width: rect.width, height: rect.height };
       });
-      const countRows = (items) => {
-        const rows = [];
-        for (const item of items) {
-          if (!rows.some((top) => Math.abs(top - item.top) < 8)) rows.push(item.top);
-        }
-        return rows.length;
-      };
       const roomsRect = rooms.getBoundingClientRect();
       const syncRect = sync.getBoundingClientRect();
       return {
@@ -89,8 +90,6 @@ for (const viewport of [
         roomsClient: rooms.clientWidth,
         scenesScroll: scenes.scrollWidth,
         scenesClient: scenes.clientWidth,
-        roomRows: countRows(roomTabs),
-        sceneRows: countRows(sceneButtons),
         syncAboveRooms: syncRect.bottom <= roomsRect.top + 4,
         syncBelowRooms: syncRect.top >= roomsRect.bottom - 4,
         roomTabs,
@@ -98,11 +97,14 @@ for (const viewport of [
       };
     });
 
+    const roomRows = countRows(metrics.roomTabs);
+    const sceneRows = countRows(metrics.sceneButtons);
+
     expect(metrics.docScrollWidth).toBeLessThanOrEqual(metrics.vw);
     expect(metrics.roomsScroll).toBeLessThanOrEqual(metrics.roomsClient);
     expect(metrics.scenesScroll).toBeLessThanOrEqual(metrics.scenesClient);
-    expect(metrics.roomRows).toBeGreaterThan(1);
-    expect(metrics.sceneRows).toBeGreaterThan(1);
+    expect(roomRows).toBeGreaterThan(1);
+    expect(sceneRows).toBeGreaterThan(1);
 
     expect(metrics.roomTabs.length).toBeGreaterThan(0);
     for (const tab of metrics.roomTabs) {
@@ -126,7 +128,7 @@ for (const viewport of [
     expect(cur.isRoomTab).toBe(true);
     expectInView(cur);
 
-    for (let row = 1; row < metrics.roomRows; row++) {
+    for (let row = 1; row < roomRows; row++) {
       const prev = cur;
       await page.keyboard.press('ArrowDown');
       cur = await activeControl(page);
@@ -136,7 +138,7 @@ for (const viewport of [
     }
 
     // Stepping back up returns through the wrapped room rows.
-    for (let row = 1; row < metrics.roomRows; row++) {
+    for (let row = 1; row < roomRows; row++) {
       const prev = cur;
       await page.keyboard.press('ArrowUp');
       cur = await activeControl(page);
@@ -157,7 +159,7 @@ for (const viewport of [
       expectInView(cur);
     }
 
-    for (let row = 1; row < metrics.roomRows; row++) {
+    for (let row = 1; row < roomRows; row++) {
       await page.keyboard.press('ArrowDown');
     }
     await page.keyboard.press('ArrowDown');
@@ -184,7 +186,7 @@ for (const viewport of [
     expect(cur.isScene).toBe(true);
     expectInView(cur);
 
-    for (let row = 1; row < metrics.sceneRows; row++) {
+    for (let row = 1; row < sceneRows; row++) {
       const prev = cur;
       await page.keyboard.press('ArrowUp');
       cur = await activeControl(page);
@@ -206,7 +208,7 @@ for (const viewport of [
     expect(cur.isScene).toBe(true);
     expectInView(cur);
 
-    for (let row = 1; row < metrics.sceneRows; row++) {
+    for (let row = 1; row < sceneRows; row++) {
       const prev = cur;
       await page.keyboard.press('ArrowDown');
       cur = await activeControl(page);
@@ -342,84 +344,63 @@ for (const viewport of [
     expect(tabCount).toBeGreaterThan(0);
     await expect(tabs.first()).toBeFocused();
 
-    const focusRect = () => page.evaluate(() => {
-      const el = document.activeElement;
-      const r = el.getBoundingClientRect();
-      return {
-        isRoomTab: el.matches('.room-tab'),
-        isSync: el.matches('.sync-button'),
-        isOrbit: el.id === 'orbit',
-        isKind: el.matches('[data-kind]'),
-        top: r.top + window.scrollY,
-        bottom: r.bottom + window.scrollY,
-        left: r.left + window.scrollX,
-        right: r.right + window.scrollX,
-      };
-    });
-
-    let prev = await focusRect();
+    let prev = await activeControl(page);
     expect(prev.isRoomTab).toBe(true);
 
     for (let i = 1; i < tabCount; i++) {
       await page.keyboard.press('Tab');
-      const next = await focusRect();
+      const next = await activeControl(page);
       expect(next.isRoomTab).toBe(true);
-      expect(next.top).toBeGreaterThanOrEqual(prev.top - 1);
+      expect(next.docTop).toBeGreaterThanOrEqual(prev.docTop - 1);
       prev = next;
     }
 
     await page.keyboard.press('Tab');
-    const sync = await focusRect();
+    const sync = await activeControl(page);
     expect(sync.isSync).toBe(true);
     if (viewport.stacked) {
       const roomsBottom = await page.locator('.rooms').evaluate((el) => el.getBoundingClientRect().bottom + window.scrollY);
-      expect(sync.top).toBeGreaterThanOrEqual(roomsBottom - 1);
+      expect(sync.docTop).toBeGreaterThanOrEqual(roomsBottom - 1);
       expect(sync.right).toBeLessThanOrEqual(viewport.width);
     } else {
-      expect(Math.abs(sync.top - prev.top)).toBeLessThanOrEqual(8);
+      expect(Math.abs(sync.docTop - prev.docTop)).toBeLessThanOrEqual(8);
       expect(sync.left).toBeGreaterThanOrEqual(prev.right - 1);
     }
 
     await page.keyboard.press('Tab');
-    const orbit = await focusRect();
+    const orbit = await activeControl(page);
     expect(orbit.isOrbit).toBe(true);
-    expect(orbit.top).toBeGreaterThan(sync.top);
+    expect(orbit.docTop).toBeGreaterThan(sync.docTop);
 
     // Remote arrow-key round trip matches stacked vs single-row TV layout.
     if (viewport.stacked) {
-      const roomRows = await page.evaluate(() => {
-        const rows = [];
-        for (const el of document.querySelectorAll('.rooms .room-tab')) {
-          const r = el.getBoundingClientRect();
-          if (!rows.length || r.top >= rows[rows.length - 1] - 2) rows.push(r.bottom);
-          else rows[rows.length - 1] = Math.max(rows[rows.length - 1], r.bottom);
-        }
-        return rows.length;
-      });
+      const roomRows = countRows(
+        await tabs.evaluateAll((els) => els.map((el) => ({ top: el.getBoundingClientRect().top }))),
+      );
       await tabs.first().focus();
       for (let row = 1; row < roomRows; row++) {
-        const before = await focusRect();
+        const before = await activeControl(page);
         await page.keyboard.press('ArrowDown');
-        const after = await focusRect();
+        const after = await activeControl(page);
         expect(after.isRoomTab).toBe(true);
-        expect(after.top).toBeGreaterThan(before.top);
+        expect(after.docTop).toBeGreaterThan(before.docTop);
       }
       await page.keyboard.press('ArrowDown');
-      expect((await focusRect()).isSync).toBe(true);
+      expect((await activeControl(page)).isSync).toBe(true);
       await page.keyboard.press('ArrowLeft');
-      expect((await focusRect()).isSync).toBe(true);
+      expect((await activeControl(page)).isSync).toBe(true);
       await page.keyboard.press('ArrowDown');
-      expect((await focusRect()).isKind).toBe(true);
+      expect((await activeControl(page)).isDeviceFilter).toBe(true);
       await page.keyboard.press('ArrowUp');
-      expect((await focusRect()).isSync).toBe(true);
+      expect((await activeControl(page)).isSync).toBe(true);
       await page.keyboard.press('ArrowUp');
-      expect((await focusRect()).isRoomTab).toBe(true);
+      expect((await activeControl(page)).isRoomTab).toBe(true);
       for (let row = 1; row < roomRows; row++) {
-        const before = await focusRect();
+        const before = await activeControl(page);
         await page.keyboard.press('ArrowUp');
-        const after = await focusRect();
+        const after = await activeControl(page);
         expect(after.isRoomTab).toBe(true);
-        expect(after.top).toBeLessThan(before.top);
+        expect(after.docTop).toBeLessThan(before.docTop);
       }
       await tabs.last().focus();
       await page.keyboard.press('ArrowRight');
@@ -427,12 +408,12 @@ for (const viewport of [
     } else {
       await tabs.last().focus();
       await page.keyboard.press('ArrowRight');
-      expect((await focusRect()).isSync).toBe(true);
+      expect((await activeControl(page)).isSync).toBe(true);
       await page.keyboard.press('ArrowLeft');
       await expect(tabs.last()).toBeFocused();
       await tabs.first().focus();
       await page.keyboard.press('ArrowDown');
-      expect((await focusRect()).isKind).toBe(true);
+      expect((await activeControl(page)).isDeviceFilter).toBe(true);
       await page.keyboard.press('ArrowUp');
       await expect(tabs.first()).toBeFocused();
     }
